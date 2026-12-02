@@ -135,6 +135,37 @@ def test_admin_can_create_student_account(client, app):
         assert user.check_password("Temporary123!")
 
 
+def test_admin_can_edit_and_delete_teacher_when_user_id_differs(client, app):
+    with app.app_context():
+        admin = User(name="Admin", username="admin", role="admin")
+        admin.set_password("AdminPassword123!")
+        student_user = User(name="Student", username="student", role="student")
+        student_user.set_password("StudentPassword123!")
+        teacher_user = User(name="Teacher", username="teacher", role="teacher")
+        teacher_user.set_password("TeacherPassword123!")
+        db.session.add_all([admin, student_user, teacher_user])
+        db.session.flush()
+        db.session.add_all([
+            Student(user=student_user, roll_no="R-1"),
+            Teacher(user=teacher_user),
+        ])
+        db.session.commit()
+        teacher_id = Teacher.query.one().id
+        teacher_user_id = teacher_user.id
+        assert teacher_id != teacher_user_id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+
+    response = client.get(f"/admin/manage/teachers?edit={teacher_id}")
+    assert response.status_code == 200
+
+    response = client.post(f"/admin/manage/teachers/{teacher_id}/delete")
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(Teacher, teacher_id) is None
+        assert db.session.get(User, teacher_user_id) is None
+
+
 def test_student_can_self_register_and_sign_in(client, app):
     response = client.post("/register/student", data={
         "name": "Self Registered Student",

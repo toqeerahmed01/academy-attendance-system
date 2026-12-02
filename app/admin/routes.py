@@ -64,9 +64,9 @@ def _require(permission):
 
 def _entries(entity):
     return {
-        "students": Student.query.join(User),
-        "teachers": Teacher.query.join(User),
-        "staff": Staff.query.join(User),
+        "students": Student.query,
+        "teachers": Teacher.query,
+        "staff": Staff.query,
         "classes": AcademyClass.query,
         "subjects": Subject.query,
         "batches": Batch.query,
@@ -288,6 +288,9 @@ def manage(entity):
 
     query = _entries(entity)
     search = request.args.get("q", "").strip()
+    sort = request.args.get("sort", "id")
+    if entity in ("students", "teachers", "staff") and (search or sort == "name"):
+        query = query.join(User)
     if search:
         if entity in ("students", "teachers", "staff"):
             query = query.filter(or_(User.name.ilike(f"%{search}%"), User.username.ilike(f"%{search}%")))
@@ -296,7 +299,6 @@ def manage(entity):
         else:
             query = query.filter(getattr({"classes": AcademyClass, "subjects": Subject, "batches": Batch}[entity],
                                          "name").ilike(f"%{search}%"))
-    sort = request.args.get("sort", "id")
     if sort == "name":
         if entity in ("students", "teachers", "staff"):
             query = query.order_by(User.name.asc())
