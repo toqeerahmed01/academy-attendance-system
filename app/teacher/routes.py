@@ -9,8 +9,9 @@ from sqlalchemy.exc import IntegrityError
 from app import db, utcnow
 from app.attendance import close_expired_sessions, close_session, generate_unique_code
 from app.models import (
-    AttendanceRecord, AttendanceSession, Enrollment, ManualAttendanceSheet, Student, Subject,
-    Teacher, User, log_action,
+    AttendanceRecord, AttendanceSession, Enrollment, Exam, HomeworkAssignment,
+    ManualAttendanceSheet, Student, Subject, Teacher, TimetableEntry, User,
+    log_action,
 )
 from app.security import teacher_required
 from app.teacher import bp
@@ -37,13 +38,30 @@ def dashboard():
         if pair not in seen_pairs:
             manual_options.append(enrollment)
             seen_pairs.add(pair)
+    class_subject_pairs = {(item.class_id, item.subject_id) for item in manual_options}
     active_sessions = AttendanceSession.query.filter_by(
         teacher_id=teacher.id, status="open"
     ).all() if teacher else []
-    subjects = Subject.query.order_by(Subject.name).all()
+    today = utcnow().date()
+    timetable_entries = TimetableEntry.query.filter_by(
+        teacher_id=teacher.id, weekday=today.weekday(),
+    ).order_by(TimetableEntry.start_time).all() if teacher else []
+    upcoming_exams = Exam.query.filter(
+        Exam.class_id.in_([item.id for item in classes]),
+        Exam.exam_date >= today,
+    ).order_by(Exam.exam_date, Exam.title).limit(5).all() if classes else []
+    assignments = HomeworkAssignment.query.filter(
+        *[
+            (HomeworkAssignment.class_id == class_id)
+            & (HomeworkAssignment.subject_id == subject_id)
+            for class_id, subject_id in class_subject_pairs
+        ],
+    ).order_by(HomeworkAssignment.due_date, HomeworkAssignment.created_at.desc()).limit(5).all() if class_subject_pairs else []
     return render_template(
-        "teacher/dashboard.html", classes=classes, subjects=subjects, sessions=active_sessions,
-        manual_options=manual_options, today=utcnow().date(),
+        "teacher/dashboard.html", classes=classes, sessions=active_sessions,
+        manual_options=manual_options, today=today, timetable_entries=timetable_entries,
+        upcoming_exams=upcoming_exams, assignments=assignments,
+        assigned_student_count=len({item.student_id for item in enrollments}),
     )
 
 
@@ -186,8 +204,16 @@ def manual_attendance():
 @teacher_required
 def start_session():
     teacher = _teacher()
-    class_id = request.form.get("class_id", type=int)
-    subject_id = request.form.get("subject_id", type=int)
+    class_subject = request.form.get("class_subject", "")
+    if class_subject:
+        try:
+            class_id, subject_id = (int(value) for value in class_subject.split(":", 1))
+        except (TypeError, ValueError):
+            flash("Choose an enrolled class and subject.", "danger")
+            return redirect(url_for("teacher.dashboard"))
+    else:
+        class_id = request.form.get("class_id", type=int)
+        subject_id = request.form.get("subject_id", type=int)
     academy_class = next((item for item in teacher.classes if item.id == class_id), None) if teacher else None
     if not academy_class or not subject_id:
         flash("Choose one of your assigned classes and a subject.", "danger")

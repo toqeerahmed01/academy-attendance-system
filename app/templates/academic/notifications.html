@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Notifications · {{ academy_name }}{% endblock %}
+{% block content %}
+<div class="dashboard-section-heading mb-3">
+  <div><p class="eyebrow mb-1">Updates</p><h1 class="h3 mb-0">Notifications</h1></div>
+  {% if notifications|selectattr('read_at', 'none')|list %}
+  <form method="post" action="{{ url_for('academic.mark_all_notifications_read') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-outline-primary">Mark all read</button>
+  </form>
+  {% endif %}
+</div>
+<section class="card"><div class="list-group list-group-flush">
+  {% for notification in notifications %}
+  <article class="list-group-item {{ 'notification-unread' if not notification.read_at else '' }}">
+    <div class="d-flex flex-wrap justify-content-between gap-2">
+      <h2 class="h6 mb-1">{{ notification.title }}</h2><time class="small text-muted">{{ notification.created_at|localtime }}</time>
+    </div>
+    <p class="mb-2">{{ notification.message }}</p>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <a class="btn btn-sm btn-outline-primary" href="{{ notification.target_url }}">Open</a>
+      {% if not notification.read_at %}
+      <form method="post" action="{{ url_for('academic.mark_notification_read', notification_id=notification.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-link">Mark as read</button>
+      </form>
+      {% endif %}
+    </div>
+  </article>
+  {% else %}<p class="list-group-item text-muted mb-0">You have no notifications.</p>{% endfor %}
+</div></section>
+{% endblock %}

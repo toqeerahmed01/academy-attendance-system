@@ -41,7 +41,18 @@
       {% endif %}
       <span class="text-truncate">{{ academy_name }}</span>
     </a>
-    <span class="navbar-text text-white">{{ current_user.name }}</span>
+    <button class="navbar-toggler d-lg-none" type="button" data-sidebar-toggle aria-controls="app-sidebar" aria-expanded="false" aria-label="Toggle navigation">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <form class="d-none d-md-flex ms-auto" method="get" action="{{ url_for('auth.search') }}" role="search">
+      <label class="visually-hidden" for="global-search">Search academy</label>
+      <input class="form-control form-control-sm" id="global-search" name="q" type="search" value="{{ request.args.get('q', '') if request.endpoint == 'auth.search' else '' }}" placeholder="Search academy" minlength="2" maxlength="80">
+    </form>
+    <a class="btn btn-outline-light btn-sm position-relative" href="{{ url_for('academic.notifications') }}" aria-label="Notifications">
+      Notifications{% if unread_notifications %}<span class="badge rounded-pill text-bg-danger ms-1">{{ unread_notifications }}</span>{% endif %}
+    </a>
+    <button class="btn btn-outline-light btn-sm" type="button" data-theme-toggle aria-pressed="false">Dark mode</button>
+    <a class="navbar-text text-white text-decoration-none" href="{{ url_for('auth.edit_profile') }}">{{ current_user.name }}</a>
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-outline-light btn-sm">Sign out</button>
@@ -50,9 +61,13 @@
 </nav>
 <div class="container-fluid">
   <div class="row">
-    <aside class="col-lg-2 sidebar py-3">
+    <aside class="col-lg-2 sidebar py-3" id="app-sidebar">
       {% if current_user.role in ('admin', 'staff') %}
         <div class="small text-uppercase text-muted fw-bold mb-2">Administration</div>
+        {% if current_user.role == 'staff' %}<a href="{{ url_for('staff.dashboard') }}">My staff dashboard</a><a href="{{ url_for('staff.tasks') }}">My tasks</a>{% endif %}
+        {% if current_user.role == 'admin' or current_user.has_permission('manage_staff') %}
+          <a href="{{ url_for('staff.attendance') }}">Staff attendance</a><a href="{{ url_for('staff.tasks') }}">Staff tasks</a>
+        {% endif %}
         {% if current_user.role == 'admin' or current_user.has_permission('view_reports') %}
           <a href="{{ url_for('admin.dashboard') }}">Dashboard</a>
           <a href="{{ url_for('admin.reports') }}">Attendance reports</a>
@@ -69,10 +84,12 @@
         {% for endpoint, permission, label in [
           ('academic.fees','manage_finance','Fees and payments'),
           ('academic.fee_plans','manage_finance','Fee plans'),
+          ('academic.expenses','manage_finance','Expenses'),
           ('academic.exams','manage_exams','Exams and results'),
           ('academic.timetable','manage_timetable','Timetable'),
           ('academic.parents','manage_parents','Parent accounts'),
-          ('academic.announcements','manage_announcements','Announcements')] %}
+          ('academic.announcements','manage_announcements','Announcements'),
+          ('academic.learning','manage_learning','Assignments and materials')] %}
           {% if current_user.role == 'admin' or current_user.has_permission(permission) %}
             <a href="{{ url_for(endpoint) }}">{{ label }}</a>
           {% endif %}
@@ -86,6 +103,7 @@
       {% elif current_user.role == 'teacher' %}
         <a href="{{ url_for('teacher.dashboard') }}">My classes</a>
         <a href="{{ url_for('teacher.history') }}">Session history</a>
+        <a href="{{ url_for('academic.learning') }}">Assignments and materials</a>
         <a href="{{ url_for('academic.exams') }}">Exams and results</a>
         <a href="{{ url_for('academic.timetable') }}">Timetable</a>
         <a href="{{ url_for('academic.announcements') }}">Announcements</a>
@@ -93,6 +111,7 @@
         <a href="{{ url_for('academic.parent_portal') }}">Family portal</a>
         <a href="{{ url_for('academic.my_fees') }}">Fees and payments</a>
         <a href="{{ url_for('academic.my_results') }}">Exam results</a>
+        <a href="{{ url_for('academic.learning') }}">Assignments and materials</a>
         <a href="{{ url_for('academic.timetable') }}">Timetable</a>
         <a href="{{ url_for('academic.announcements') }}">Announcements</a>
       {% else %}
@@ -100,9 +119,11 @@
         <a href="{{ url_for('student.history') }}">Attendance history</a>
         <a href="{{ url_for('academic.my_fees') }}">Fees and payments</a>
         <a href="{{ url_for('academic.my_results') }}">Exam results</a>
+        <a href="{{ url_for('academic.learning') }}">Assignments and materials</a>
         <a href="{{ url_for('academic.timetable') }}">Timetable</a>
         <a href="{{ url_for('academic.announcements') }}">Announcements</a>
       {% endif %}
+      <a href="{{ url_for('auth.edit_profile') }}">My profile</a>
       <a href="{{ url_for('auth.change_password') }}">Change password</a>
     </aside>
     <main class="col-lg-10 px-3 px-md-4 py-4">

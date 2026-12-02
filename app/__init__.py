@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from flask import Flask, jsonify
 from flask_login import LoginManager
+from flask_login import current_user
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
@@ -37,6 +38,10 @@ def create_app(test_config=None):
         app.config["ACADEMY_UPLOAD_FOLDER"] = os.path.join(app.static_folder, "uploads")
     if not app.config.get("ACADEMY_PROFILE_UPLOAD_FOLDER"):
         app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"] = os.path.join(app.instance_path, "profile_uploads")
+    if not app.config.get("ACADEMY_MATERIAL_UPLOAD_FOLDER"):
+        app.config["ACADEMY_MATERIAL_UPLOAD_FOLDER"] = os.path.join(
+            app.instance_path, "learning_materials"
+        )
     if app.config.get("ACADEMY_LAN_SUBNET"):
         import ipaddress
         ipaddress.ip_network(app.config["ACADEMY_LAN_SUBNET"], strict=False)
@@ -56,11 +61,13 @@ def create_app(test_config=None):
     from app.auth import bp as auth_bp
     from app.api import bp as api_bp
     from app.student import bp as student_bp
+    from app.staff import bp as staff_bp
     from app.teacher import bp as teacher_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
     app.register_blueprint(academic_bp, url_prefix="/academic")
+    app.register_blueprint(staff_bp, url_prefix="/staff")
     app.register_blueprint(teacher_bp, url_prefix="/teacher")
     app.register_blueprint(student_bp, url_prefix="/student")
     app.register_blueprint(api_bp, url_prefix="/api")
@@ -81,7 +88,7 @@ def create_app(test_config=None):
 
     @app.context_processor
     def inject_academy_branding():
-        from app.models import Setting
+        from app.models import Notification, Setting
 
         settings = {
             setting.key: setting.value
@@ -92,6 +99,12 @@ def create_app(test_config=None):
                 ))
             ).all()
         }
+        unread_notifications = (
+            Notification.query.filter_by(
+                recipient_id=current_user.id, read_at=None,
+            ).count()
+            if current_user.is_authenticated else 0
+        )
         primary_color = safe_hex_color(
             settings.get("academy_primary_color", app.config.get("ACADEMY_PRIMARY_COLOR")),
             DEFAULT_PRIMARY_COLOR,
@@ -108,6 +121,7 @@ def create_app(test_config=None):
             "academy_primary_text": primary_text_color(primary_color),
             "academy_primary_ink": accessible_color_ink(primary_color),
             "academy_accent_ink": accessible_color_ink(accent_color),
+            "unread_notifications": unread_notifications,
         }
 
     @app.errorhandler(403)

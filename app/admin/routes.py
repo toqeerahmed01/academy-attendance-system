@@ -7,6 +7,7 @@ import os
 import sqlite3
 import tempfile
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from flask import (
     abort, current_app, flash, make_response, redirect, render_template, request,
@@ -14,15 +15,16 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from email_validator import EmailNotValidError, validate_email
-from sqlalchemy import or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app import db, utcnow
 from app.image_uploads import image_path, remove_image, save_image_upload
 from app.models import (
-    AcademyClass, Announcement, AttendanceRecord, AttendanceSession, AuditLog, Batch,
-    Enrollment, Exam, FeeInvoice, Permission, Setting, Staff, Student, Subject, Teacher, User,
-    UserPermission, UserProfile, log_action,
+    AcademicYear, AcademyClass, Announcement, AttendanceRecord, AttendanceSession,
+    AuditLog, Batch, Enrollment, Exam, ExamResult, Expense, FeeInvoice, FeePayment,
+    Permission, Setting, Staff, Student, Subject, Teacher, User, UserPermission,
+    UserProfile, log_action,
 )
 from app.permissions import PERMISSIONS
 from app.security import admin_required, permission_required
@@ -280,27 +282,203 @@ def _restore_mysql_backup(file_storage):
 @bp.get("/")
 @permission_required("view_reports")
 def dashboard():
-    from sqlalchemy import func
-
     today = utcnow().date()
-    students, teachers, classes = Student.query.count(), Teacher.query.count(), AcademyClass.query.count()
+    years = AcademicYear.query.order_by(AcademicYear.start_date.desc()).all()
+    selected_year_id = request.args.get("academic_year_id", type=int)
+    selected_year = db.session.get(AcademicYear, selected_year_id) if selected_year_id else None
+    if selected_year_id and selected_year is None:
+        abort(404)
+    if selected_year is None:
+        selected_year = next((year for year in years if year.is_current), None)
+
+    def in_year_date(query, column):
+        if selected_year:
+            return query.filter(
+                column >= selected_year.start_date,
+                column <= selected_year.end_date,
+            )
+        return query
+
+    def in_year_datetime(query, column):
+        if selected_year:
+            start = datetime.combine(selected_year.start_date, time.min)
+            end = datetime.combine(selected_year.end_date + timedelta(days=1), time.min)
+            return query.filter(column >= start, column < end)
+        return query
+
+    can_manage_students = current_user.role == "admin" or current_user.has_permission("manage_students")
+    can_manage_teachers = current_user.role == "admin" or current_user.has_permission("manage_teachers")
+    can_manage_staff = current_user.role == "admin" or current_user.has_permission("manage_staff")
+    can_manage_classes = current_user.role == "admin" or current_user.has_permission("manage_classes")
+    students = Student.query.count() if can_manage_students else None
+    teachers = Teacher.query.count() if can_manage_teachers else None
+    staff_count = Staff.query.count() if can_manage_staff else None
+    classes = AcademyClass.query.count() if can_manage_classes else None
     records = AttendanceRecord.query.join(AttendanceSession).filter(
         func.date(AttendanceSession.start_time) == today.isoformat()
     ).all()
     attended = sum(record.status in ("present", "late") for record in records)
-    percentage = round(attended * 100 / len(records), 1) if records else 0
+    percentage = round(attended * 100 / len(records), 1) if records else None
     can_manage_finance = current_user.role == "admin" or current_user.has_permission("manage_finance")
     can_manage_exams = current_user.role == "admin" or current_user.has_permission("manage_exams")
     can_manage_parents = current_user.role == "admin" or current_user.has_permission("manage_parents")
+    can_manage_announcements = current_user.role == "admin" or current_user.has_permission("manage_announcements")
+    if can_manage_finance:
+        paid_query = db.session.query(
+            FeeInvoice.currency, func.sum(FeePayment.amount),
+        ).join(FeePayment).filter(FeePayment.status == "paid")
+        paid_query = in_year_datetime(paid_query, FeePayment.reviewed_at)
+        income_by_currency = dict(paid_query.group_by(FeeInvoice.currency).all())
+
+        pending_query = db.session.query(
+            FeeInvoice.currency, func.sum(FeePayment.amount),
+        ).join(FeePayment).filter(FeePayment.status == "pending")
+        pending_query = in_year_datetime(pending_query, FeePayment.created_at)
+        pending_by_currency = dict(pending_query.group_by(FeeInvoice.currency).all())
+
+        expense_query = db.session.query(
+            Expense.currency, func.sum(Expense.amount),
+        ).filter(Expense.is_voided.is_(False))
+        expense_query = in_year_date(expense_query, Expense.spent_on)
+        expenses_by_currency = dict(expense_query.group_by(Expense.currency).all())
+
+        current_month_start = date(today.year, today.month, 1)
+        next_month_start = (
+            date(today.year + 1, 1, 1) if today.month == 12
+            else date(today.year, today.month + 1, 1)
+        )
+        month_income = db.session.query(
+            FeeInvoice.currency, func.sum(FeePayment.amount),
+        ).join(FeePayment).filter(
+            FeePayment.status == "paid",
+            FeePayment.reviewed_at >= datetime.combine(current_month_start, time.min),
+            FeePayment.reviewed_at < datetime.combine(next_month_start, time.min),
+        ).group_by(FeeInvoice.currency).all()
+        monthly_income_by_currency = dict(month_income)
+        month_expenses = Expense.query.with_entities(
+            Expense.currency, func.sum(Expense.amount),
+        ).filter(
+            Expense.is_voided.is_(False),
+            Expense.spent_on >= current_month_start,
+            Expense.spent_on < next_month_start,
+        ).group_by(Expense.currency).all()
+        monthly_expenses_by_currency = dict(month_expenses)
+
+        invoice_paid = db.session.query(
+            FeePayment.invoice_id.label("invoice_id"),
+            func.sum(FeePayment.amount).label("paid"),
+        ).filter(FeePayment.status == "paid").group_by(FeePayment.invoice_id).subquery()
+        outstanding_amount = case(
+            (
+                FeeInvoice.amount > func.coalesce(invoice_paid.c.paid, Decimal("0.00")),
+                FeeInvoice.amount - func.coalesce(invoice_paid.c.paid, Decimal("0.00")),
+            ),
+            else_=Decimal("0.00"),
+        )
+        outstanding_query = db.session.query(
+            FeeInvoice.currency, func.sum(outstanding_amount),
+        ).outerjoin(invoice_paid, invoice_paid.c.invoice_id == FeeInvoice.id)
+        outstanding_query = in_year_datetime(outstanding_query, FeeInvoice.created_at)
+        outstanding_by_currency = dict(outstanding_query.group_by(FeeInvoice.currency).all())
+        invoice_count = in_year_datetime(FeeInvoice.query, FeeInvoice.created_at).count()
+    else:
+        income_by_currency = pending_by_currency = expenses_by_currency = {}
+        monthly_income_by_currency = outstanding_by_currency = {}
+        monthly_expenses_by_currency = {}
+        invoice_count = None
+
+    upcoming_exams = []
+    exam_count = None
+    result_average = None
+    if can_manage_exams:
+        exams_query = in_year_date(Exam.query, Exam.exam_date)
+        exam_count = exams_query.count()
+        upcoming_exams = in_year_date(
+            Exam.query.filter(Exam.exam_date >= today), Exam.exam_date,
+        ).order_by(Exam.exam_date, Exam.title).limit(5).all()
+        result_query = db.session.query(
+            func.avg(100.0 * ExamResult.marks_obtained / Exam.total_marks)
+        ).select_from(Exam).join(ExamResult, ExamResult.exam_id == Exam.id)
+        result_query = in_year_date(result_query, Exam.exam_date)
+        result_average = result_query.scalar()
+
+    recent_admissions = []
+    if can_manage_students:
+        admission_query = Student.query.join(User)
+        admission_query = in_year_datetime(admission_query, User.created_at)
+        recent_admissions = admission_query.order_by(User.created_at.desc()).limit(5).all()
+    if current_user.role == "admin":
+        recent_activity = AuditLog.query.order_by(AuditLog.created_at.desc()).limit(8).all()
+    else:
+        recent_activity = AuditLog.query.filter_by(user_id=current_user.id).order_by(
+            AuditLog.created_at.desc()
+        ).limit(8).all()
     return render_template("admin/dashboard.html", students=students, teachers=teachers,
                            classes=classes, percentage=percentage, attendance_count=len(records),
                            today_label=today.strftime("%A, %B %d, %Y"),
-                           invoice_count=FeeInvoice.query.count() if can_manage_finance else None,
-                           exam_count=Exam.query.count() if can_manage_exams else None,
+                           staff_count=staff_count,
+                           invoice_count=invoice_count,
                            parent_count=User.query.filter_by(role="parent").count() if can_manage_parents else None,
                            announcement_count=Announcement.query.count()
-                           if current_user.role == "admin" or current_user.has_permission("manage_announcements")
-                           else None)
+                           if can_manage_announcements else None,
+                           years=years, selected_year=selected_year,
+                           income_by_currency=income_by_currency,
+                           monthly_income_by_currency=monthly_income_by_currency,
+                           monthly_expenses_by_currency=monthly_expenses_by_currency,
+                           pending_by_currency=pending_by_currency,
+                           expenses_by_currency=expenses_by_currency,
+                           outstanding_by_currency=outstanding_by_currency,
+                           exam_count=exam_count, upcoming_exams=upcoming_exams,
+                           result_average=float(result_average) if result_average is not None else None,
+                           recent_admissions=recent_admissions, recent_activity=recent_activity,
+                           can_manage_finance=can_manage_finance,
+                           can_manage_exams=can_manage_exams)
+
+
+@bp.route("/academic-years", methods=["GET", "POST"])
+@admin_required
+def academic_years():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        try:
+            start_date = date.fromisoformat(request.form.get("start_date", ""))
+            end_date = date.fromisoformat(request.form.get("end_date", ""))
+            if not name or len(name) > 80:
+                raise ValueError("Enter an academic year name of at most 80 characters.")
+            if start_date > end_date:
+                raise ValueError("The start date must be on or before the end date.")
+            is_current = request.form.get("is_current") == "on"
+            if is_current:
+                AcademicYear.query.update({AcademicYear.is_current: False})
+            db.session.add(AcademicYear(
+                name=name, start_date=start_date, end_date=end_date, is_current=is_current,
+            ))
+            log_action(current_user, "created academic year", name)
+            db.session.commit()
+            flash("Academic year saved. Existing records were not changed.", "success")
+            return redirect(url_for("admin.academic_years"))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+        except IntegrityError:
+            db.session.rollback()
+            flash("An academic year with that name already exists.", "danger")
+    years = AcademicYear.query.order_by(AcademicYear.start_date.desc()).all()
+    return render_template("admin/academic_years.html", years=years)
+
+
+@bp.post("/academic-years/<int:year_id>/current")
+@admin_required
+def set_current_academic_year(year_id):
+    year = db.session.get(AcademicYear, year_id)
+    if year is None:
+        abort(404)
+    AcademicYear.query.update({AcademicYear.is_current: False})
+    year.is_current = True
+    log_action(current_user, "selected academic year", year.name)
+    db.session.commit()
+    flash(f"{year.name} is now the selected academic year.", "success")
+    return redirect(url_for("admin.academic_years"))
 
 
 @bp.route("/manage/<entity>", methods=["GET", "POST"])

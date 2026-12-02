@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Assignments and materials · {{ academy_name }}{% endblock %}
+{% block content %}
+<div class="dashboard-section-heading mb-3">
+  <div><p class="eyebrow mb-1">Teaching and learning</p><h1 class="h3 mb-0">Assignments and materials</h1></div>
+  <span class="small text-muted">Class-scoped access</span>
+</div>
+{% if can_manage %}
+<div class="row g-3 mb-4">
+  <div class="col-xl-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Publish an assignment</h2>
+    {% if pair_options %}
+    <form method="post" class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="assignment">
+      <div class="col-md-7"><label class="form-label" for="assignment_class_subject">Class and subject</label>
+        <select class="form-select" id="assignment_class_subject" name="class_subject" required>
+          {% for pair in pair_options %}<option value="{{ pair.class_id }}:{{ pair.subject_id }}">{{ pair.academy_class.name }} · {{ pair.subject.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-5"><label class="form-label" for="assignment_due_date">Due date</label><input class="form-control" type="date" id="assignment_due_date" name="due_date"></div>
+      <div class="col-12"><label class="form-label" for="assignment_title">Title</label><input class="form-control" id="assignment_title" name="title" maxlength="160" required></div>
+      <div class="col-12"><label class="form-label" for="instructions">Instructions</label><textarea class="form-control" id="instructions" name="instructions" maxlength="5000" rows="4" required></textarea></div>
+      <div class="col-12"><button class="btn btn-primary">Publish assignment</button></div>
+    </form>
+    {% else %}<p class="text-muted mb-0">No enrolled class and subject pairs are available to assign.</p>{% endif %}
+  </div></div></div>
+  <div class="col-xl-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Upload learning material</h2>
+    {% if pair_options %}
+    <form method="post" enctype="multipart/form-data" class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="material">
+      <div class="col-md-7"><label class="form-label" for="material_class_subject">Class and subject</label>
+        <select class="form-select" id="material_class_subject" name="class_subject" required>
+          {% for pair in pair_options %}<option value="{{ pair.class_id }}:{{ pair.subject_id }}">{{ pair.academy_class.name }} · {{ pair.subject.name }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="col-md-5"><label class="form-label" for="material_title">Title</label><input class="form-control" id="material_title" name="title" maxlength="160" required></div>
+      <div class="col-12"><label class="form-label" for="description">Description <span class="text-muted">(optional)</span></label><input class="form-control" id="description" name="description" maxlength="500"></div>
+      <div class="col-12"><label class="form-label" for="material_file">File</label><input class="form-control" type="file" id="material_file" name="material_file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.pptx,.xlsx" required><div class="form-text">PDF, image, DOCX, PPTX, or XLSX; maximum 20 MB. Stored privately and served to enrolled users only.</div></div>
+      <div class="col-12"><button class="btn btn-primary">Share material</button></div>
+    </form>
+    {% else %}<p class="text-muted mb-0">No enrolled class and subject pairs are available for materials.</p>{% endif %}
+  </div></div></div>
+</div>
+{% endif %}
+<div class="row g-3">
+  <div class="col-xl-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Assignments</h2>
+    <div class="list-group list-group-flush">
+      {% for assignment in assignments %}
+      <article class="list-group-item px-0">
+        <div class="d-flex flex-wrap justify-content-between gap-2"><h3 class="h6 mb-1">{{ assignment.title }}</h3><span class="small text-muted">{{ assignment.due_date or 'No due date' }}</span></div>
+        <p class="small text-muted mb-1">{{ assignment.academy_class.name }} · {{ assignment.subject.name }}</p>
+        <p class="mb-1 announcement-body">{{ assignment.instructions }}</p>
+        {% if current_user.role in ('admin', 'staff') or (current_user.role == 'teacher' and assignment.created_by_id == current_user.id) %}
+        <form method="post" action="{{ url_for('academic.delete_assignment', assignment_id=assignment.id) }}" class="mt-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger" data-confirm="Remove this assignment?">Remove</button>
+        </form>
+        {% endif %}
+      </article>
+      {% else %}<p class="text-muted mb-0">No assignments are published for your classes.</p>{% endfor %}
+    </div>
+  </div></section></div>
+  <div class="col-xl-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Learning materials</h2>
+    <div class="list-group list-group-flush">
+      {% for material in materials %}
+      <article class="list-group-item px-0">
+        <div class="d-flex flex-wrap justify-content-between gap-2"><h3 class="h6 mb-1">{{ material.title }}</h3><span class="small text-muted">{{ (material.file_size / 1048576)|round(1) }} MB</span></div>
+        <p class="small text-muted mb-1">{{ material.academy_class.name }} · {{ material.subject.name }}{% if material.description %} · {{ material.description }}{% endif %}</p>
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.download_learning_material', material_id=material.id) }}">Download {{ material.download_name }}</a>
+        {% if current_user.role in ('admin', 'staff') or (current_user.role == 'teacher' and material.uploaded_by_id == current_user.id) %}
+        <form method="post" action="{{ url_for('academic.delete_learning_material', material_id=material.id) }}" class="d-inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger" data-confirm="Remove this material?">Remove</button>
+        </form>
+        {% endif %}
+      </article>
+      {% else %}<p class="text-muted mb-0">No learning materials are available for your classes.</p>{% endfor %}
+    </div>
+  </div></section></div>
+</div>
+{% endblock %}

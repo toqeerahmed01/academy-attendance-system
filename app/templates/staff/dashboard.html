@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Staff dashboard · {{ academy_name }}{% endblock %}
+{% block content %}
+<section class="dashboard-hero mb-4">
+  <div class="dashboard-hero-main">
+    {% if current_user.profile %}
+    <img class="dashboard-brand-logo" src="{{ url_for('auth.profile_image', user_id=current_user.id) }}" alt="">
+    {% else %}
+    <span class="dashboard-brand-mark" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>
+    {% endif %}
+    <div>
+      <p class="eyebrow mb-1">Staff workspace</p>
+      <h1 class="dashboard-welcome">Welcome, {{ current_user.name }}</h1>
+      <p class="dashboard-subtitle mb-0">{{ staff_profile.title if staff_profile and staff_profile.title else 'Academy staff' }} · {{ academy_name }}</p>
+    </div>
+  </div>
+  <div class="dashboard-hero-side">
+    <span class="dashboard-date">{{ today.strftime('%A, %B %d, %Y') }}</span>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('staff.tasks') }}">My tasks</a>
+  </div>
+</section>
+
+<div class="row g-3">
+  <div class="col-lg-5">
+    <section class="card h-100">
+      <div class="card-body">
+        <div class="dashboard-section-heading">
+          <div><p class="eyebrow mb-1">Time and attendance</p><h2 class="h5 mb-0">Today's attendance</h2></div>
+          <a class="small" href="{{ url_for('staff.attendance') if current_user.has_permission('manage_staff') else url_for('staff.dashboard') }}">
+            {{ 'Team records' if current_user.has_permission('manage_staff') else 'My records' }}
+          </a>
+        </div>
+        {% if attendance %}
+        <p class="mb-2"><strong>Checked in:</strong> {{ attendance.check_in|localtime('%I:%M %p') }}</p>
+        {% if attendance.check_out %}
+        <p class="mb-0"><strong>Checked out:</strong> {{ attendance.check_out|localtime('%I:%M %p') }}</p>
+        {% else %}
+        <form method="post" action="{{ url_for('staff.check_out') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-outline-primary">Check out</button>
+        </form>
+        {% endif %}
+        {% else %}
+        <p class="text-muted">Your attendance has not been recorded today.</p>
+        <form method="post" action="{{ url_for('staff.check_in') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-primary">Check in</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+  <div class="col-lg-7">
+    <section class="card h-100">
+      <div class="card-body">
+        <div class="dashboard-section-heading">
+          <div><p class="eyebrow mb-1">Your access</p><h2 class="h5 mb-0">Assigned responsibilities</h2></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          {% for permission in responsibilities %}
+          <span class="badge text-bg-light border text-dark">{{ permission.description }}</span>
+          {% else %}<span class="text-muted">No additional modules have been assigned yet.</span>{% endfor %}
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-xl-7">
+    <section class="card h-100">
+      <div class="card-body">
+        <div class="dashboard-section-heading">
+          <div><p class="eyebrow mb-1">Assigned work</p><h2 class="h5 mb-0">Daily tasks</h2></div>
+          <a class="small" href="{{ url_for('staff.tasks') }}">View all tasks</a>
+        </div>
+        <div class="list-group list-group-flush">
+          {% for task in tasks %}
+          <div class="list-group-item px-0">
+            <div class="d-flex flex-wrap justify-content-between gap-2">
+              <strong>{{ task.title }}</strong>
+              <span class="badge text-bg-{{ 'success' if task.status == 'completed' else ('warning' if task.status == 'in_progress' else 'secondary') }}">{{ task.status|replace('_', ' ')|title }}</span>
+            </div>
+            <p class="text-muted small mb-1">{{ task.description }}</p>
+            <span class="small text-muted">{{ 'Due ' + task.due_date.isoformat() if task.due_date else 'No due date' }}</span>
+          </div>
+          {% else %}<div class="list-group-item px-0 text-muted">No tasks assigned to you.</div>{% endfor %}
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="col-xl-5">
+    <section class="card h-100">
+      <div class="card-body">
+        <div class="dashboard-section-heading">
+          <div><p class="eyebrow mb-1">Academy updates</p><h2 class="h5 mb-0">Announcements</h2></div>
+          <a class="small" href="{{ url_for('academic.announcements') }}">View all</a>
+        </div>
+        {% for announcement in announcements %}
+        <article class="border-bottom py-2">
+          <h3 class="h6 mb-1">{{ announcement.title }}</h3>
+          <p class="small text-muted mb-1">{{ announcement.body|truncate(180) }}</p>
+          <time class="small text-muted">{{ announcement.created_at|localtime }}</time>
+        </article>
+        {% else %}<p class="text-muted mb-0">There are no current staff announcements.</p>{% endfor %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

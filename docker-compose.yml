@@ -33,8 +33,10 @@ services:
     volumes:
       - academy_uploads:/app/app/static/uploads
       - academy_profiles:/app/instance/profile_uploads
+      - academy_learning_materials:/app/instance/learning_materials
 
 volumes:
   academy_mysql_data:
   academy_uploads:
   academy_profiles:
+  academy_learning_materials:

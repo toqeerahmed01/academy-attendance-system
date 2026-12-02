@@ -8,14 +8,17 @@ A Flask academic management portal with attendance, fee tracking, examinations, 
 
 - Academy-branded public home and shared sign-in for admins, teachers, students, parents, and staff; student, teacher, and staff sign-ups require unique email addresses.
 - Academy name, logo, and portal colors configurable by an administrator, with academy branding across the public home page, sign-in, navigation, browser tab/favicon, and printable payment receipts.
-- Every signed-in role can change its own password from the **Change password** link; regular changes require the current password, while first-login/reset changes require a new password.
+- Every signed-in role can manage its own name, email, supported phone field, and profile photo from **My profile**, and change its password; regular password changes require the current password, while first-login/reset changes require a new password.
 - Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, direct teacher roll calls without student codes, late status, and absent marking when sessions close or expire.
 - Attendance reports with date/class/student filters, CSV/PDF exports, attendance overrides with reasons, and audit history.
 - Manual and recurring fee invoices, class-based monthly tuition (default due day 1), one-time exam fees, partial cash receipts, payment-reference submissions, staff verification, and printable payment receipts.
 - Exam scheduling, teacher-entered results, class timetables with conflict checks, parent accounts linked to selected students, administrator-controlled parent access removal that anonymizes accounts while retaining payment/audit history, and audience-targeted announcements.
+- Separate live-data dashboards for administrators, teachers, students, parents, and staff, with class/child-scoped views, upcoming schedules, academic progress, notifications, and role-aware shortcuts.
+- Academic-year date filters for administrator dashboard reports, staff self-service check-in/check-out and assigned tasks, expense tracking with audit-preserving voids, and private class-scoped homework and learning-material uploads.
+- Persistent in-app notices for new assignments, exams, fee invoices/payment reviews, announcements, and staff tasks; global search returns only records visible to the signed-in role, with optional persistent dark mode.
 - XAMPP database backup download and restore, password reset and account activation controls.
 - CSRF-protected forms, hashed passwords, forced password changes for seeded accounts, rate-limited invalid attendance-code attempts, and role/permission checks.
-- Responsive, mobile-friendly dashboards, navigation, fee forms, and payment tables use assets stored locally under `app/static/`; the app makes no runtime CDN requests.
+- Responsive, mobile-collapsible navigation, dashboard cards, fee forms, and payment tables use assets stored locally under `app/static/`; the app makes no runtime CDN requests.
 - Docker deployment files and a database health endpoint for providers that support containers.
 
 ## Requirements
@@ -84,6 +87,8 @@ python upgrade_schema.py
 ```
 
 This update is additive: it creates missing tables and does not delete existing records. Run it after pulling a version that adds tables, then restart the app. It does not alter existing columns.
+
+The dashboard upgrade adds new tables for academic years, learning content, staff attendance/tasks, expenses, and notifications. Set an academic year under **Admin dashboard → Academic years** to filter dashboard date-based reports; this only filters reporting and does not rewrite, migrate, or associate existing records.
 
 For a local demo installation, create the sample accounts and records:
 
@@ -194,7 +199,11 @@ Sign in as an administrator and open **Academy branding** to set the academy nam
 
 To give an accountant access, create a staff account with the job title **Accountant**, then open **Staff → Permissions** and grant **Manage fee plans, invoices, and payment channels; record cash, verify payments, and print receipts**. This finance permission allows the accountant to manage fee plans and invoices, record cash, review payments, and print receipts. Administrators retain full access and can grant other module permissions to staff as needed.
 
-The portal adapts to phone screens: the academy landing page, navigation, dashboard cards, teacher assignment form, fee entry forms, and finance tables reflow for narrow displays. Students and staff can open the same local-network or hosted portal in a mobile browser; no separate mobile app is required.
+Teachers can publish assignments and class-specific learning resources under **Assignments and materials**. Supported uploads are PDF, PNG/JPG/WebP, DOCX, PPTX, and XLSX, up to 20 MB. Files are stored outside the public static directory and download access is checked against the student's enrollment, parent's linked children, or teacher's assigned classes. Students and linked parents can view the due dates, instructions, and resources but cannot upload submissions.
+
+Staff accounts receive a private staff dashboard, can check themselves in and out, see their tasks and relevant announcements, and update assigned task status. An administrator or staff member with **Manage staff** can view team attendance and assign tasks. Expenses are finance-permission protected; voiding preserves the record and audit trail rather than deleting it. Notifications are stored per recipient and opened/read only by that account. The notification center is available from the top navigation; global search limits results to the current user's role and assigned classes/children. Dark/light mode preference is stored in the browser.
+
+The portal adapts to phone screens: the academy landing page, collapsible navigation, dashboard cards, teacher assignment form, fee entry forms, and finance tables reflow for narrow displays. Students and staff can open the same local-network or hosted portal in a mobile browser; no separate mobile app is required.
 
 ## Public internet launch checklist
 
@@ -203,7 +212,7 @@ The local XAMPP setup and Flask development server are for a trusted private net
 1. **Choose and secure a host.** Use a maintained container host or Linux VM, a supported MySQL-compatible managed database, and a domain you control. Keep the database on a private network; never publish its port.
 2. **Configure DNS and HTTPS.** Point the domain to the host, terminate TLS with the hosting provider or a maintained reverse proxy, and redirect HTTP to HTTPS. Configure the host firewall to accept public web traffic only; do not expose the Flask/Gunicorn or database ports directly.
 3. **Set private production configuration.** Store secrets in the provider's secret manager or a private environment file, not in Git or a Docker image. Set a unique random `SECRET_KEY`, strong separate database passwords, the production `DATABASE_URL`, the academy name, and `SESSION_COOKIE_SECURE=true`. Set `TRUST_PROXY=true` only if exactly one trusted reverse proxy is in front of the app, and prevent public access to the app port so clients cannot spoof forwarded headers.
-4. **Persist and protect files.** Attach durable storage to `/app/app/static/uploads` for academy logos and `/app/instance/profile_uploads` for private profile photos. Restrict storage access and include both locations in encrypted backups; profile photos contain personal information.
+4. **Persist and protect files.** Attach durable storage to `/app/app/static/uploads` for academy logos, `/app/instance/profile_uploads` for private profile photos, and `/app/instance/learning_materials` for private class resources. Restrict storage access and include all three locations in encrypted backups; profile photos and learning materials may contain private information.
 5. **Create the initial administrator safely.** Set `SEED_DEMO_DATA=false`, a private `ADMIN_PASSWORD`, and optionally `ADMIN_USERNAME`. Run `python seed.py` once from the deployed app. Do not use demo credentials on the internet. Complete the admin's first-login password change, configure the academy name/logo, and review staff permissions.
 6. **Verify before launch.** Check `/health`, sign in as the administrator, test student/staff sign-up and approval, confirm that each role sees only permitted records, verify receipt printing, and confirm HTTPS and secure cookies in a browser. Use a test account and test data before importing real student records.
 7. **Operate the service.** Enable host and database security updates, monitor application/database health and error logs, set backup retention and alerting, and test a restore before relying on backups. Document who can access production and who responds to outages or suspected account exposure.
@@ -241,7 +250,7 @@ Academy administrators can add country-specific payment channel names and instru
 
 ## Backup
 
-An administrator can use **Download database backup** in the sidebar. The app downloads a logical backup of all database tables; the **Restore database backup** page validates a prior backup and replaces the current data after explicit confirmation. Academy logos and profile photos are stored separately from the database, so include `app/static/uploads` and `instance/profile_uploads` (or the Docker `academy_uploads` and `academy_profiles` volumes) in the server's file-backup routine. Store database and upload backups encrypted, access-restricted, and separately from the production host; periodically test restoring both together. Also maintain normal XAMPP/MySQL backups for local installations.
+An administrator can use **Download database backup** in the sidebar. The app downloads a logical backup of all database tables; the **Restore database backup** page validates a prior backup and replaces the current data after explicit confirmation. Academy logos, profile photos, and learning materials are stored separately from the database, so include `app/static/uploads`, `instance/profile_uploads`, and `instance/learning_materials` (or the Docker `academy_uploads`, `academy_profiles`, and `academy_learning_materials` volumes) in the server's file-backup routine. Store database and upload backups encrypted, access-restricted, and separately from the production host; periodically test restoring both together. Also maintain normal XAMPP/MySQL backups for local installations.
 
 ## Tests
 
@@ -249,4 +258,4 @@ An administrator can use **Download database backup** in the sidebar. The app do
 python -m pytest
 ```
 
-The tests use isolated SQLite databases for speed and cover attendance, email login and staff approval, private profile-photo uploads and access boundaries, student schedule previews, finance review and photo-bearing receipts, academy branding uploads, parent data isolation, exams/results, timetable conflicts, announcements, and permission enforcement.
+The tests use isolated SQLite databases for speed and cover attendance, email login and staff approval, private uploads and access boundaries, role-specific dashboards, academic-year reporting, staff attendance, class-scoped learning materials and notifications, expenses, finance review and photo-bearing receipts, academy branding, parent data isolation, exams/results, timetable conflicts, announcements, and permission enforcement.

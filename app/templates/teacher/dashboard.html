@@ -1,28 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Teacher portal{% endblock %}
 {% block content %}
-<h1 class="h3 mb-3">My classes</h1>
+<section class="dashboard-hero mb-4">
+  <div class="dashboard-hero-main">
+    {% if current_user.profile %}<img class="dashboard-brand-logo" src="{{ url_for('auth.profile_image', user_id=current_user.id) }}" alt="">
+    {% else %}<span class="dashboard-brand-mark" aria-hidden="true">{{ current_user.name[:1]|upper }}</span>{% endif %}
+    <div><p class="eyebrow mb-1">Teacher workspace</p><h1 class="dashboard-welcome">Welcome, {{ current_user.name }}</h1><p class="dashboard-subtitle mb-0">{{ assigned_student_count }} assigned students · {{ today.strftime('%A, %B %d, %Y') }}</p></div>
+  </div>
+  <div class="dashboard-hero-side"><a class="btn btn-primary btn-sm" href="{{ url_for('academic.learning') }}">Assignments and materials</a><a class="btn btn-outline-primary btn-sm" href="{{ url_for('academic.exams') }}">Exams and results</a></div>
+</section>
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3"><article class="card metric-card metric-tone-blue h-100"><div class="card-body"><div class="metric-title">Assigned classes</div><div class="metric-value">{{ classes|length }}</div><div class="metric-note">Classes assigned to you</div></div></article></div>
+  <div class="col-sm-6 col-xl-3"><article class="card metric-card metric-tone-teal h-100"><div class="card-body"><div class="metric-title">Assigned students</div><div class="metric-value">{{ assigned_student_count }}</div><div class="metric-note">Unique enrolled students</div></div></article></div>
+  <div class="col-sm-6 col-xl-3"><article class="card metric-card metric-tone-violet h-100"><div class="card-body"><div class="metric-title">Open sessions</div><div class="metric-value">{{ sessions|length }}</div><div class="metric-note">Attendance sessions in progress</div></div></article></div>
+  <div class="col-sm-6 col-xl-3"><article class="card metric-card metric-tone-amber h-100"><div class="card-body"><div class="metric-title">Today's classes</div><div class="metric-value">{{ timetable_entries|length }}</div><div class="metric-note">From your teaching timetable</div></div></article></div>
+</div>
 <div class="row g-3">
   <div class="col-xl-5">
     <div class="card"><div class="card-body">
       <h2 class="h5">Start attendance</h2>
-      {% if classes %}
+      {% if manual_options %}
       <form method="post" action="{{ url_for('teacher.start_session') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label class="form-label" for="class_id">Assigned class</label>
-        <select class="form-select mb-3" id="class_id" name="class_id" required>
-          {% for item in classes %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
-        </select>
-        <label class="form-label" for="subject_id">Subject</label>
-        <select class="form-select mb-3" id="subject_id" name="subject_id" required>
-          {% for item in subjects %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+        <label class="form-label" for="class_subject">Assigned class and subject</label>
+        <select class="form-select mb-3" id="class_subject" name="class_subject" required>
+          {% for item in manual_options %}<option value="{{ item.class_id }}:{{ item.subject_id }}">{{ item.academy_class.name }} · {{ item.subject.name }}</option>{% endfor %}
         </select>
         <label class="form-label" for="minutes">Code expiry (minutes)</label>
         <input class="form-control mb-3" type="number" min="1" max="120" id="minutes" name="minutes" value="{{ config.ATTENDANCE_CODE_MINUTES }}">
         <button class="btn btn-primary">Start session</button>
       </form>
-      {% else %}<p class="text-muted mb-0">No classes have been assigned to your account yet.</p>{% endif %}
-      {% if classes %}<p class="form-text mt-3 mb-0">Students may use the code, or you can mark their attendance yourself from the session roster without asking them to enter it.</p>{% endif %}
+      {% else %}<p class="text-muted mb-0">No enrolled class and subject pairs are available to your account.</p>{% endif %}
+      {% if manual_options %}<p class="form-text mt-3 mb-0">Students may use the code, or you can mark their attendance yourself from the session roster without asking them to enter it.</p>{% endif %}
     </div></div>
   </div>
   <div class="col-xl-7">
@@ -56,4 +65,22 @@
   </form>
   {% else %}<p class="mb-0">No enrolled class subjects are assigned to your account.</p>{% endif %}
 </div></div>
+<div class="row g-3 mt-2">
+  <div class="col-xl-6"><section class="card h-100"><div class="card-body">
+    <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Teaching schedule</p><h2 class="h5 mb-0">Today's timetable</h2></div><a class="small" href="{{ url_for('academic.timetable') }}">Full timetable</a></div>
+    {% for entry in timetable_entries %}
+    <div class="d-flex justify-content-between gap-3 border-top py-2"><span><strong>{{ entry.academy_class.name }} · {{ entry.subject.name }}</strong><small class="d-block text-muted">{{ entry.room or 'Room not set' }}</small></span><span class="text-nowrap">{{ entry.start_time.strftime('%I:%M %p') }}–{{ entry.end_time.strftime('%I:%M %p') }}</span></div>
+    {% else %}<p class="text-muted mb-0">No timetable entries are scheduled for today.</p>{% endfor %}
+  </div></section></div>
+  <div class="col-xl-6"><section class="card h-100"><div class="card-body">
+    <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Student learning</p><h2 class="h5 mb-0">Assignments to follow up</h2></div><a class="small" href="{{ url_for('academic.learning') }}">Manage learning</a></div>
+    {% for assignment in assignments %}
+    <div class="border-top py-2"><strong>{{ assignment.title }}</strong><span class="small text-muted"> · {{ assignment.academy_class.name }} · {{ assignment.subject.name }}</span><div class="small text-muted">{{ 'Due ' + assignment.due_date.isoformat() if assignment.due_date else 'No due date' }}</div></div>
+    {% else %}<p class="text-muted mb-0">No assignments have been published for your enrolled classes.</p>{% endfor %}
+  </div></section></div>
+</div>
+<section class="card mt-3"><div class="card-body">
+  <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Assessment calendar</p><h2 class="h5 mb-0">Upcoming exams</h2></div><a class="small" href="{{ url_for('academic.exams') }}">View exams</a></div>
+  <div class="d-flex flex-wrap gap-2">{% for exam in upcoming_exams %}<span class="badge text-bg-light border text-dark">{{ exam.exam_date.strftime('%b %d') }} · {{ exam.title }} · {{ exam.academy_class.name }} / {{ exam.subject.name }}</span>{% else %}<span class="small text-muted">No upcoming exams for your assigned classes.</span>{% endfor %}</div>
+</div></section>
 {% endblock %}

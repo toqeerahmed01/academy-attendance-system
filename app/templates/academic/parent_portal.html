@@ -46,6 +46,35 @@
   {% else %}<tr><td colspan="4" class="text-center text-muted py-3">No results have been published.</td></tr>{% endfor %}</tbody>
 </table></div>
 
+<div class="row g-3 mb-4">
+  <div class="col-lg-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Upcoming examinations</h2>
+    {% for exam in upcoming_exams %}
+    <div class="border-top py-2"><strong>{{ exam.title }}</strong><div class="small text-muted">{{ exam.exam_date.strftime('%b %d, %Y') }} · {{ exam.academy_class.name }} · {{ exam.subject.name }}</div></div>
+    {% else %}<p class="text-muted mb-0">No upcoming exams for your linked students.</p>{% endfor %}
+  </div></section></div>
+  <div class="col-lg-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Assignments</h2>
+    {% for assignment in assignments %}
+    <div class="border-top py-2"><strong>{{ assignment.title }}</strong><div class="small text-muted">{{ assignment.academy_class.name }} · {{ assignment.subject.name }} · {{ 'Due ' + assignment.due_date.isoformat() if assignment.due_date else 'No due date' }}</div><p class="small mb-0">{{ assignment.instructions|truncate(180) }}</p></div>
+    {% else %}<p class="text-muted mb-0">No assignments have been published for your linked students.</p>{% endfor %}
+  </div></section></div>
+</div>
+<div class="row g-3 mb-4">
+  <div class="col-lg-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Learning materials</h2>
+    {% for material in materials %}
+    <div class="d-flex justify-content-between gap-2 border-top py-2"><span><strong>{{ material.title }}</strong><small class="d-block text-muted">{{ material.academy_class.name }} · {{ material.subject.name }}</small></span><a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.download_learning_material', material_id=material.id) }}">Download</a></div>
+    {% else %}<p class="text-muted mb-0">No learning materials are available.</p>{% endfor %}
+  </div></section></div>
+  <div class="col-lg-6"><section class="card h-100"><div class="card-body">
+    <h2 class="h5">Academy announcements</h2>
+    {% for announcement in announcements %}
+    <article class="border-top py-2"><strong>{{ announcement.title }}</strong><p class="small text-muted mb-0">{{ announcement.body|truncate(220) }}</p></article>
+    {% else %}<p class="text-muted mb-0">No announcements at this time.</p>{% endfor %}
+  </div></section></div>
+</div>
+
 <h2 class="h5">Recent attendance</h2>
 <div class="table-responsive card"><table class="table table-hover mb-0 mobile-stack-table">
   <thead><tr><th>Student</th><th>Date</th><th>Class / subject</th><th>Status</th></tr></thead>

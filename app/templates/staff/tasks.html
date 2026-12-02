@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Staff tasks · {{ academy_name }}{% endblock %}
+{% block content %}
+<div class="dashboard-section-heading mb-3">
+  <div><p class="eyebrow mb-1">Staff workspace</p><h1 class="h3 mb-0">{{ 'Staff tasks' if can_manage else 'My tasks' }}</h1></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('staff.dashboard') }}">Back to dashboard</a>
+</div>
+{% if can_manage %}
+<section class="card mb-4"><div class="card-body">
+  <h2 class="h5">Assign a task</h2>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4"><label class="form-label" for="assigned_to_id">Assign to</label>
+      <select class="form-select" id="assigned_to_id" name="assigned_to_id" required>
+        <option value="">Choose staff member</option>
+        {% for staff_user in staff_users %}<option value="{{ staff_user.id }}">{{ staff_user.name }}{% if staff_user.staff_profile and staff_user.staff_profile.title %} · {{ staff_user.staff_profile.title }}{% endif %}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4"><label class="form-label" for="title">Task title</label><input class="form-control" id="title" name="title" maxlength="160" required></div>
+    <div class="col-md-4"><label class="form-label" for="due_date">Due date</label><input class="form-control" type="date" id="due_date" name="due_date"></div>
+    <div class="col-12"><label class="form-label" for="description">Description</label><textarea class="form-control" id="description" name="description" maxlength="2000" rows="3" required></textarea></div>
+    <div class="col-12"><button class="btn btn-primary">Assign task</button></div>
+  </form>
+</div></section>
+{% endif %}
+<div class="table-responsive card">
+  <table class="table table-hover mb-0 mobile-stack-table">
+    <thead><tr>{% if can_manage %}<th>Staff member</th>{% endif %}<th>Task</th><th>Due</th><th>Status</th><th>Update</th></tr></thead>
+    <tbody>{% for task in tasks %}
+      <tr>
+        {% if can_manage %}<td data-label="Staff member">{{ task.assigned_to.name }}</td>{% endif %}
+        <td data-label="Task"><strong>{{ task.title }}</strong><div class="small text-muted">{{ task.description }}</div></td>
+        <td data-label="Due">{{ task.due_date or '—' }}</td>
+        <td data-label="Status">{{ task.status|replace('_', ' ')|title }}</td>
+        <td data-label="Update">
+          <form method="post" action="{{ url_for('staff.update_task_status', task_id=task.id) }}" class="d-flex gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <select class="form-select form-select-sm" name="status" aria-label="Task status">
+              {% for status in ('pending', 'in_progress', 'completed') %}<option value="{{ status }}" {% if task.status == status %}selected{% endif %}>{{ status|replace('_', ' ')|title }}</option>{% endfor %}
+            </select>
+            <button class="btn btn-sm btn-outline-primary">Save</button>
+          </form>
+        </td>
+      </tr>
+    {% else %}<tr><td colspan="{{ 5 if can_manage else 4 }}" class="text-center text-muted py-4">No tasks are assigned.</td></tr>{% endfor %}</tbody>
+  </table>
+</div>
+{% endblock %}

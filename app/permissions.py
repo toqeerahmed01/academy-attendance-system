@@ -10,6 +10,7 @@ PERMISSIONS = {
     "manage_timetable": "Manage class timetables",
     "manage_parents": "Manage parent accounts and linked students",
     "manage_announcements": "Publish academy announcements",
+    "manage_learning": "Create assignments and learning materials for academy classes",
     "view_reports": "View and export attendance reports",
     "edit_attendance": "Override attendance records with a reason",
 }

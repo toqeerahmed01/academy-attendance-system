@@ -16,8 +16,12 @@ from app.fee_billing import invoice_totals as _invoice_totals
 from app.image_uploads import remove_image
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, AuditLog, Enrollment, Exam, ExamResult,
-    FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, PaymentChannel,
-    Student, Subject, Teacher, TimetableEntry, User, log_action,
+    FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, HomeworkAssignment,
+    LearningMaterial, PaymentChannel, Student, Subject, Teacher, TimetableEntry,
+    User, log_action,
+)
+from app.notifications import (
+    notify_users, student_and_parent_user_ids, user_ids_with_permission,
 )
 from app.security import admin_required, parent_required, permission_required
 
@@ -166,6 +170,13 @@ def fees():
                 due_date=due_date,
             )
             db.session.add(invoice)
+            db.session.flush()
+            notify_users(
+                student_and_parent_user_ids([student.id]),
+                "fees", f"invoice-{invoice.id}", "New fee invoice",
+                f"{invoice.title}{' · due ' + due_date.isoformat() if due_date else ''}",
+                url_for("academic.my_fees"),
+            )
             log_action(current_user, "created fee invoice", f"student={student.id}, amount={amount} {currency}")
             db.session.commit()
             flash(f"Invoice {invoice.invoice_number} created.", "success")
@@ -467,6 +478,13 @@ def submit_payment(invoice_id):
             submitted_by=current_user,
         )
         db.session.add(payment)
+        db.session.flush()
+        notify_users(
+            user_ids_with_permission("manage_finance"),
+            "fees", f"payment-submitted-{payment.id}", "Payment needs review",
+            f"{invoice.invoice_number} · {amount} {invoice.currency}",
+            url_for("academic.fees"),
+        )
         log_action(current_user, "submitted fee payment", f"invoice={invoice.id}, amount={amount}")
         db.session.commit()
         flash("Payment submitted for academy verification.", "success")
@@ -520,6 +538,12 @@ def record_cash_payment(invoice_id):
             invoice_id=invoice.id,
             payment_id=payment.id,
         ))
+        notify_users(
+            student_and_parent_user_ids([invoice.student_id]),
+            "fees", f"payment-reviewed-{payment.id}", "Cash payment recorded",
+            f"{invoice.invoice_number} · {amount} {invoice.currency}",
+            url_for("academic.my_fees"),
+        )
         log_action(
             current_user, "recorded cash fee payment",
             f"invoice={invoice.id}, payment={payment.id}, amount={amount}",
@@ -562,6 +586,12 @@ def review_payment(payment_id):
         payment.status = "rejected"
     payment.reviewed_by = current_user
     payment.reviewed_at = utcnow()
+    notify_users(
+        student_and_parent_user_ids([payment.invoice.student_id]),
+        "fees", f"payment-reviewed-{payment.id}", "Payment status updated",
+        f"{payment.invoice.invoice_number} · {payment.status}",
+        url_for("academic.my_fees"),
+    )
     log_action(current_user, f"{action} fee payment", f"payment={payment.id}")
     db.session.commit()
     flash("Payment review saved.", "success")
@@ -601,6 +631,18 @@ def exams():
                 exam_date=exam_date, total_marks=total_marks, created_by=current_user,
             )
             db.session.add(exam)
+            db.session.flush()
+            student_ids = [
+                student_id for (student_id,) in db.session.query(Enrollment.student_id).filter_by(
+                    class_id=academy_class.id, subject_id=subject.id,
+                ).all()
+            ]
+            notify_users(
+                student_and_parent_user_ids(student_ids),
+                "exams", f"exam-{exam.id}", "Exam scheduled",
+                f"{exam.title} · {exam.exam_date.isoformat()}",
+                url_for("academic.exams"),
+            )
             log_action(current_user, "created exam", title)
             db.session.commit()
             flash("Exam scheduled.", "success")
@@ -682,6 +724,12 @@ def exam_results(exam_id):
                     result.marks_obtained = _decimal_value(raw_marks, f"mark for {student.user.name}")
                     result.updated_by = current_user
                 result.remarks = request.form.get(f"remarks_{student.id}", "").strip()[:500] or None
+                notify_users(
+                    student_and_parent_user_ids([student.id]),
+                    "exams", f"exam-result-{exam.id}-{student.id}", "Exam result available",
+                    f"{exam.title} · {result.marks_obtained} / {exam.total_marks}",
+                    url_for("academic.my_results"),
+                )
             log_action(current_user, "updated exam results", f"exam={exam.id}")
             db.session.commit()
             flash("Exam results saved.", "success")
@@ -907,10 +955,41 @@ def parent_portal():
     records = AttendanceRecord.query.filter(AttendanceRecord.student_id.in_(student_ids)).order_by(
         AttendanceRecord.id.desc()
     ).limit(50).all() if student_ids else []
+    enrollments = [
+        enrollment for child in children for enrollment in child.enrollments
+    ]
+    enrolled_pairs = {(item.class_id, item.subject_id) for item in enrollments}
+    pair_filters = [
+        (Exam.class_id == class_id) & (Exam.subject_id == subject_id)
+        for class_id, subject_id in enrolled_pairs
+    ]
+    upcoming_exams = Exam.query.filter(
+        or_(*pair_filters), Exam.exam_date >= utcnow().date(),
+    ).order_by(Exam.exam_date, Exam.title).limit(10).all() if pair_filters else []
+    learning_filters = [
+        (HomeworkAssignment.class_id == class_id)
+        & (HomeworkAssignment.subject_id == subject_id)
+        for class_id, subject_id in enrolled_pairs
+    ]
+    assignments = HomeworkAssignment.query.filter(
+        or_(*learning_filters),
+    ).order_by(HomeworkAssignment.due_date, HomeworkAssignment.created_at.desc()).limit(20).all() if learning_filters else []
+    materials = LearningMaterial.query.filter(
+        or_(*[
+            (LearningMaterial.class_id == class_id)
+            & (LearningMaterial.subject_id == subject_id)
+            for class_id, subject_id in enrolled_pairs
+        ]),
+    ).order_by(LearningMaterial.created_at.desc()).limit(20).all() if enrolled_pairs else []
+    announcements = Announcement.query.filter(
+        Announcement.is_published.is_(True),
+        Announcement.audience.in_(("all", "parent")),
+    ).order_by(Announcement.created_at.desc()).limit(10).all()
     return render_template(
         "academic/parent_portal.html", children=children, invoices=invoices,
         results=results, records=records, invoice_status=_invoice_status,
-        fee_balance_totals=fee_balance_totals,
+        fee_balance_totals=fee_balance_totals, upcoming_exams=upcoming_exams,
+        assignments=assignments, materials=materials, announcements=announcements,
     )
 
 
@@ -933,6 +1012,17 @@ def announcements():
                 title=title, body=body, audience=audience, created_by=current_user,
             )
             db.session.add(announcement)
+            db.session.flush()
+            recipients = {
+                user.id for user in User.query.filter_by(is_active=True).all()
+                if audience == "all" or user.role == audience
+            }
+            recipients.discard(current_user.id)
+            notify_users(
+                recipients, "announcements", f"announcement-{announcement.id}",
+                "Academy announcement", title,
+                url_for("academic.announcements"),
+            )
             log_action(current_user, "published announcement", title)
             db.session.commit()
             flash("Announcement published.", "success")

@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Academic years{% endblock %}
+{% block content %}
+<div class="dashboard-heading">
+  <div><p class="eyebrow mb-1">Academy setup</p><h1 class="h3 mb-0">Academic years</h1></div>
+  <a class="btn btn-outline-primary" href="{{ url_for('admin.dashboard') }}">Back to dashboard</a>
+</div>
+<div class="row g-3">
+  <div class="col-lg-5">
+    <section class="card"><div class="card-body">
+      <h2 class="h5">Add academic year</h2>
+      <p class="small text-muted">Dates filter dashboard reports only. Existing records and relationships are not changed.</p>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="form-label" for="name">Year name</label>
+        <input class="form-control mb-3" id="name" name="name" maxlength="80" placeholder="2025–2026" required>
+        <div class="row g-3">
+          <div class="col-sm-6"><label class="form-label" for="start_date">Start date</label><input class="form-control" type="date" id="start_date" name="start_date" required></div>
+          <div class="col-sm-6"><label class="form-label" for="end_date">End date</label><input class="form-control" type="date" id="end_date" name="end_date" required></div>
+        </div>
+        <div class="form-check my-3"><input class="form-check-input" type="checkbox" id="is_current" name="is_current"><label class="form-check-label" for="is_current">Set as selected academic year</label></div>
+        <button class="btn btn-primary">Save academic year</button>
+      </form>
+    </div></section>
+  </div>
+  <div class="col-lg-7">
+    <section class="card"><div class="card-body">
+      <h2 class="h5">Configured years</h2>
+      <div class="table-responsive"><table class="table align-middle mb-0">
+        <thead><tr><th>Name</th><th>Date range</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for year in years %}
+          <tr>
+            <td>{{ year.name }}</td>
+            <td>{{ year.start_date.strftime('%b %d, %Y') }} – {{ year.end_date.strftime('%b %d, %Y') }}</td>
+            <td>{% if year.is_current %}<span class="badge text-bg-success">Selected</span>{% else %}<span class="badge text-bg-light border text-dark">Available</span>{% endif %}</td>
+            <td>{% if not year.is_current %}<form method="post" action="{{ url_for('admin.set_current_academic_year', year_id=year.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-primary">Select</button></form>{% else %}—{% endif %}</td>
+          </tr>
+          {% else %}<tr><td colspan="4" class="text-center text-muted py-4">No academic years configured; dashboard reports include all records.</td></tr>{% endfor %}
+        </tbody>
+      </table></div>
+    </div></section>
+  </div>
+</div>
+{% endblock %}

@@ -96,6 +96,32 @@
   </div>
 </div>
 <div class="row g-3 my-2">
+  <div class="col-xl-4"><section class="card h-100"><div class="card-body">
+    <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">My progress</p><h2 class="h5 mb-0">Recent results</h2></div><a class="small" href="{{ url_for('academic.my_results') }}">All results</a></div>
+    {% for result in results %}
+    <div class="border-top py-2"><strong>{{ result.exam.title }}</strong><div class="small text-muted">{{ result.exam.subject.name }} · {{ result.marks_obtained }} / {{ result.exam.total_marks }}</div></div>
+    {% else %}<p class="text-muted mb-0">No results have been published yet.</p>{% endfor %}
+  </div></section></div>
+  <div class="col-xl-4"><section class="card h-100"><div class="card-body">
+    <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Study plan</p><h2 class="h5 mb-0">Assignments</h2></div><a class="small" href="{{ url_for('academic.learning') }}">View all</a></div>
+    {% for assignment in assignments %}
+    <div class="border-top py-2"><strong>{{ assignment.title }}</strong><div class="small text-muted">{{ assignment.subject.name }} · {{ 'Due ' + assignment.due_date.isoformat() if assignment.due_date else 'No due date' }}</div></div>
+    {% else %}<p class="text-muted mb-0">No assignments for your classes.</p>{% endfor %}
+  </div></section></div>
+  <div class="col-xl-4"><section class="card h-100"><div class="card-body">
+    <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Class resources</p><h2 class="h5 mb-0">Learning materials</h2></div><a class="small" href="{{ url_for('academic.learning') }}">View all</a></div>
+    {% for material in materials %}
+    <div class="d-flex justify-content-between gap-2 border-top py-2"><span><strong>{{ material.title }}</strong><small class="d-block text-muted">{{ material.subject.name }}</small></span><a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.download_learning_material', material_id=material.id) }}">Download</a></div>
+    {% else %}<p class="text-muted mb-0">No learning materials are available.</p>{% endfor %}
+  </div></section></div>
+</div>
+{% if announcements %}
+<section class="card mb-3"><div class="card-body">
+  <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Academy updates</p><h2 class="h5 mb-0">Announcements</h2></div><a class="small" href="{{ url_for('academic.announcements') }}">View all</a></div>
+  {% for announcement in announcements %}<article class="border-top py-2"><strong>{{ announcement.title }}</strong><p class="small text-muted mb-0">{{ announcement.body|truncate(220) }}</p></article>{% endfor %}
+</div></section>
+{% endif %}
+<div class="row g-3 my-2">
   <div class="col-xl-7">
     <h2 class="h5">Active class sessions</h2>
     {% for session in sessions %}

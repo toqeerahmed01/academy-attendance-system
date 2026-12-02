@@ -10,7 +10,10 @@ from sqlalchemy import or_
 from app import db, utcnow
 from app.attendance import close_expired_sessions, submit_code
 from app.fee_billing import generate_due_fee_plan_invoices, invoice_totals
-from app.models import AttendanceRecord, AttendanceSession, Exam, FeeInvoice, Student, TimetableEntry
+from app.models import (
+    Announcement, AttendanceRecord, AttendanceSession, Exam, ExamResult,
+    FeeInvoice, HomeworkAssignment, LearningMaterial, Student, TimetableEntry,
+)
 from app.security import student_required
 from app.student import bp
 
@@ -33,6 +36,13 @@ def dashboard():
     fee_balance_totals = {}
     fee_reminder = None
     fee_reminder_days = None
+    results = []
+    assignments = []
+    materials = []
+    announcements = Announcement.query.filter(
+        Announcement.is_published.is_(True),
+        Announcement.audience.in_(("all", "student")),
+    ).order_by(Announcement.created_at.desc()).limit(5).all()
     if student:
         generate_due_fee_plan_invoices(student_ids=[student.id])
         db.session.commit()
@@ -68,6 +78,27 @@ def dashboard():
             timetable_entries = TimetableEntry.query.filter(
                 or_(*timetable_filters)
             ).order_by(TimetableEntry.weekday, TimetableEntry.start_time).all()
+            assignment_filters = [
+                (HomeworkAssignment.class_id == class_id)
+                & (HomeworkAssignment.subject_id == subject_id)
+                for class_id, subject_id in enrolled
+            ]
+            assignments = HomeworkAssignment.query.filter(
+                or_(*assignment_filters),
+            ).order_by(
+                HomeworkAssignment.due_date, HomeworkAssignment.created_at.desc(),
+            ).limit(5).all()
+            material_filters = [
+                (LearningMaterial.class_id == class_id)
+                & (LearningMaterial.subject_id == subject_id)
+                for class_id, subject_id in enrolled
+            ]
+            materials = LearningMaterial.query.filter(
+                or_(*material_filters),
+            ).order_by(LearningMaterial.created_at.desc()).limit(5).all()
+        results = ExamResult.query.filter_by(student_id=student.id).order_by(
+            ExamResult.updated_at.desc(),
+        ).limit(5).all()
         sessions = [
             session for session in AttendanceSession.query.filter_by(status="open").all()
             if (session.class_id, session.subject_id) in enrolled
@@ -95,7 +126,9 @@ def dashboard():
                            calendar_records=calendar_records, current_month=current_month,
                            enrollments=enrollments, upcoming_exams=upcoming_exams,
                            timetable_entries=timetable_entries, fee_balance_totals=fee_balance_totals,
-                           fee_reminder=fee_reminder, fee_reminder_days=fee_reminder_days)
+                           fee_reminder=fee_reminder, fee_reminder_days=fee_reminder_days,
+                           results=results, assignments=assignments, materials=materials,
+                           announcements=announcements)
 
 
 @bp.route("/submit", methods=["POST"])

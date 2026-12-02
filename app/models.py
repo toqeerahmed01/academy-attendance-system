@@ -35,6 +35,9 @@ class User(UserMixin, db.Model):
         "UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan"
     )
     children = db.relationship("Student", secondary=parent_students, back_populates="guardians")
+    notifications = db.relationship(
+        "Notification", back_populates="recipient", cascade="all, delete-orphan"
+    )
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -343,6 +346,117 @@ class Announcement(db.Model):
     created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     created_by = db.relationship("User")
+
+
+class AcademicYear(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False, unique=True)
+    start_date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date, nullable=False)
+    is_current = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    __table_args__ = (
+        db.CheckConstraint("start_date <= end_date", name="ck_academic_year_dates"),
+    )
+
+
+class HomeworkAssignment(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("academy_classes.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subject.id"), nullable=False)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    instructions = db.Column(db.Text, nullable=False)
+    due_date = db.Column(db.Date)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    academy_class = db.relationship("AcademyClass")
+    subject = db.relationship("Subject")
+    created_by = db.relationship("User")
+
+
+class LearningMaterial(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("academy_classes.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subject.id"), nullable=False)
+    uploaded_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    description = db.Column(db.String(500))
+    storage_filename = db.Column(db.String(80), nullable=False, unique=True)
+    download_name = db.Column(db.String(200), nullable=False)
+    content_type = db.Column(db.String(100), nullable=False)
+    file_size = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    academy_class = db.relationship("AcademyClass")
+    subject = db.relationship("Subject")
+    uploaded_by = db.relationship("User")
+
+
+class StaffAttendance(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    attendance_date = db.Column(db.Date, nullable=False)
+    check_in = db.Column(db.DateTime, nullable=False, default=utcnow)
+    check_out = db.Column(db.DateTime)
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "attendance_date", name="uq_staff_attendance_day"),
+        db.CheckConstraint(
+            "check_out IS NULL OR check_out >= check_in",
+            name="ck_staff_attendance_times",
+        ),
+    )
+    user = db.relationship("User")
+
+
+class StaffTask(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    assigned_to_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    assigned_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    description = db.Column(db.String(2000), nullable=False)
+    due_date = db.Column(db.Date)
+    status = db.Column(db.String(16), nullable=False, default="pending")
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+    __table_args__ = (
+        db.CheckConstraint(
+            "status IN ('pending', 'in_progress', 'completed')",
+            name="ck_staff_task_status",
+        ),
+    )
+    assigned_to = db.relationship("User", foreign_keys=[assigned_to_id])
+    assigned_by = db.relationship("User", foreign_keys=[assigned_by_id])
+
+
+class Expense(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    category = db.Column(db.String(80), nullable=False)
+    description = db.Column(db.String(500), nullable=False)
+    amount = db.Column(db.Numeric(10, 2), nullable=False)
+    currency = db.Column(db.String(3), nullable=False)
+    spent_on = db.Column(db.Date, nullable=False)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    is_voided = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    __table_args__ = (
+        db.CheckConstraint("amount > 0", name="ck_expense_amount"),
+    )
+    created_by = db.relationship("User")
+
+
+class Notification(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    recipient_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    event_key = db.Column(db.String(120), nullable=False)
+    event_type = db.Column(db.String(24), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    message = db.Column(db.String(500), nullable=False)
+    target_url = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    read_at = db.Column(db.DateTime)
+    __table_args__ = (
+        db.UniqueConstraint("recipient_id", "event_key", name="uq_notification_recipient_event"),
+    )
+    recipient = db.relationship("User", back_populates="notifications")
 
 
 def log_action(user, action, details=""):

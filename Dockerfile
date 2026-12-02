@@ -9,8 +9,8 @@ RUN pip install --no-cache-dir -r requirements-production.txt
 
 RUN useradd --uid 10001 --create-home appuser
 COPY --chown=10001:10001 . .
-RUN mkdir -p /app/app/static/uploads /app/instance/profile_uploads && \
-    chown -R 10001:10001 /app/app/static/uploads /app/instance/profile_uploads
+RUN mkdir -p /app/app/static/uploads /app/instance/profile_uploads /app/instance/learning_materials && \
+    chown -R 10001:10001 /app/app/static/uploads /app/instance/profile_uploads /app/instance/learning_materials
 USER 10001:10001
 
 EXPOSE 8000

@@ -13,10 +13,11 @@ from app.attendance import close_expired_sessions, close_session, generate_code,
 from app.fee_billing import generate_due_fee_plan_invoices
 from app.image_uploads import save_image_upload
 from app.models import (
-    AcademyClass, Announcement, AuditLog, AttendanceRecord, AttendanceSession, Enrollment, Exam,
-    ExamResult, FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, FeePlanInvoice,
-    PaymentChannel, Permission, Setting, Staff, Student, Subject, Teacher, TimetableEntry,
-    User, UserPermission, UserProfile,
+    AcademicYear, AcademyClass, Announcement, AuditLog, AttendanceRecord,
+    AttendanceSession, Enrollment, Exam, ExamResult, FeeCashReceiptRequest,
+    Expense, FeeInvoice, FeePayment, FeePlan, FeePlanInvoice, HomeworkAssignment,
+    Notification, PaymentChannel, Permission, Setting, Staff, StaffAttendance,
+    Student, Subject, Teacher, TimetableEntry, User, UserPermission, UserProfile,
 )
 from app.permissions import PERMISSIONS
 from werkzeug.datastructures import FileStorage
@@ -128,6 +129,170 @@ def test_staff_without_permission_cannot_manage_students(client, app):
     assert response.status_code == 302
     response = client.get("/admin/manage/students")
     assert response.status_code == 403
+
+
+def test_staff_can_self_serve_attendance_without_management_permission(client, app):
+    with app.app_context():
+        staff_user = User(name="Office Staff", username="office", role="staff")
+        staff_user.set_password("StaffPassword123!")
+        db.session.add(staff_user)
+        db.session.flush()
+        db.session.add(Staff(user=staff_user, title="Office"))
+        db.session.commit()
+
+    client.post("/login", data={"username": "office", "password": "StaffPassword123!"})
+    assert client.get("/staff/").status_code == 200
+    assert client.post("/staff/attendance/check-in").status_code == 302
+    with app.app_context():
+        attendance = StaffAttendance.query.one()
+        assert attendance.user.username == "office"
+        assert attendance.check_out is None
+    assert client.post("/staff/attendance/check-out").status_code == 302
+    with app.app_context():
+        assert StaffAttendance.query.one().check_out is not None
+    assert client.get("/admin/manage/students").status_code == 403
+
+
+def test_user_can_update_only_own_profile(client, app):
+    student_user, student, _session = create_academy()
+    student_id, user_id = student.id, student_user.id
+    client.post("/login", data={"username": "student", "password": "StudentPassword123!"})
+    response = client.post("/profile", data={
+        "name": "Updated Student", "email": "updated.student@example.com",
+        "phone": "555-0123",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        student_user = db.session.get(User, user_id)
+        student = db.session.get(Student, student_id)
+        assert student_user.name == "Updated Student"
+        assert student_user.email == "updated.student@example.com"
+        assert student.phone == "555-0123"
+
+
+def test_teacher_learning_content_and_notifications_are_class_scoped(client, app):
+    _student_user, student, _session = create_academy()
+    student_id = student.id
+    with app.app_context():
+        student = db.session.get(Student, student_id)
+        enrollment = Enrollment.query.filter_by(student_id=student_id).one()
+        class_subject = f"{enrollment.class_id}:{enrollment.subject_id}"
+        parent = User(name="Student Parent", username="parent", role="parent")
+        parent.set_password("ParentPassword123!")
+        other_user = User(name="Other Student", username="other", role="student")
+        other_user.set_password("OtherPassword123!")
+        other_class = AcademyClass(name="Class B")
+        subject = Subject.query.filter_by(name="Science").one()
+        db.session.add_all([parent, other_user, other_class])
+        db.session.flush()
+        other_student = Student(user=other_user, roll_no="B-1")
+        db.session.add(other_student)
+        db.session.flush()
+        db.session.add(Enrollment(
+            student=other_student, academy_class=other_class, subject=subject,
+        ))
+        parent.children.append(student)
+        db.session.commit()
+
+    client.post("/login", data={"username": "teacher", "password": "TeacherPassword123!"})
+    assert client.get("/teacher/").status_code == 200
+    assert b"Student" in client.get("/search?q=Student").data
+    response = client.post("/academic/learning", data={
+        "action": "assignment", "class_subject": class_subject,
+        "title": "Science review", "instructions": "Review chapter one.",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        assert HomeworkAssignment.query.one().title == "Science review"
+        parent_notification = Notification.query.join(User).filter(
+            User.username == "parent",
+        ).one()
+        student_notification = Notification.query.join(User).filter(
+            User.username == "student",
+        ).one()
+        assert parent_notification.id != student_notification.id
+        recipient_names = {
+            item.recipient.username for item in Notification.query.all()
+        }
+        assert recipient_names == {"student", "parent"}
+
+    response = client.post("/academic/learning", data={
+        "action": "material", "class_subject": class_subject, "title": "Missing file",
+    })
+    assert response.status_code == 200
+    assert b"Choose a learning material file to upload" in response.data
+
+    client.post("/logout")
+    client.post("/login", data={"username": "parent", "password": "ParentPassword123!"})
+    assert b"Science review" in client.get("/academic/notifications").data
+    assert client.post(
+        f"/academic/notifications/{student_notification.id}/read",
+    ).status_code == 404
+
+    client.post("/logout")
+    client.post("/login", data={"username": "other", "password": "OtherPassword123!"})
+    response = client.get("/academic/learning")
+    assert response.status_code == 200
+    assert b"Science review" not in response.data
+
+
+def test_academic_years_filter_admin_dashboard_without_changing_records(client, app):
+    _student_user, student, _session = create_academy()
+    with app.app_context():
+        admin = User.query.filter_by(role="admin").one()
+        academy_class = AcademyClass.query.filter_by(name="Class A").one()
+        subject = Subject.query.filter_by(name="Science").one()
+        db.session.add_all([
+            Exam(
+                academy_class=academy_class, subject=subject, title="Included exam",
+                exam_date=date.today() + timedelta(days=5), total_marks=100,
+                created_by=admin,
+            ),
+            Exam(
+                academy_class=academy_class, subject=subject, title="Outside exam",
+                exam_date=date.today() - timedelta(days=400), total_marks=100,
+                created_by=admin,
+            ),
+        ])
+        original_student_count = Student.query.count()
+        db.session.commit()
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post("/admin/academic-years", data={
+        "name": "Current year",
+        "start_date": date.today().isoformat(),
+        "end_date": (date.today() + timedelta(days=30)).isoformat(),
+        "is_current": "on",
+    })
+    assert response.status_code == 302
+    response = client.get("/admin/")
+    assert response.status_code == 200
+    assert b"Included exam" in response.data
+    assert b"Outside exam" not in response.data
+    with app.app_context():
+        assert AcademicYear.query.one().is_current
+        assert Student.query.count() == original_student_count
+
+
+def test_finance_expenses_are_recorded_and_voided_without_deletion(client, app):
+    create_academy()
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.get("/academic/expenses")
+    assert response.status_code == 200
+    assert f'value="{utcnow().date().isoformat()}"'.encode() in response.data
+    response = client.post("/academic/expenses", data={
+        "category": "Supplies", "description": "Classroom books",
+        "amount": "25.50", "currency": "USD", "spent_on": date.today().isoformat(),
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        expense = Expense.query.one()
+        expense_id = expense.id
+        assert expense.amount == 25.50
+    assert client.post(f"/academic/expenses/{expense_id}/void").status_code == 302
+    with app.app_context():
+        expense = db.session.get(Expense, expense_id)
+        assert expense.is_voided
 
 
 def test_admin_can_create_student_account(client, app):
@@ -569,7 +734,8 @@ def test_admin_can_update_academy_branding_and_upload_logo(client, app):
     assert b"dashboard-brand-logo" in response.data
     assert b"--academy-primary: #34495e" in response.data
     assert b"--academy-accent: #218c74" in response.data
-    assert b"metric-progress" in response.data
+    assert b"Today&#39;s attendance" in response.data
+    assert b"aria-valuenow" not in response.data
     assert client.get(f"/admin/branding/logo/{logo_name}").data == image
 
     response = client.post("/admin/settings/branding", data={
@@ -1072,7 +1238,8 @@ def test_staff_can_sign_up_by_email_but_needs_admin_approval_and_permissions(cli
         "password": "AccountantPassword123!",
     }).status_code == 302
     response = client.get("/", follow_redirects=True)
-    assert b"Access is not assigned yet" in response.data
+    assert b"Staff workspace" in response.data
+    assert b"No additional modules have been assigned yet" in response.data
     assert client.get("/academic/fees").status_code == 403
     client.post("/logout")
 
@@ -1089,7 +1256,7 @@ def test_staff_can_sign_up_by_email_but_needs_admin_approval_and_permissions(cli
     assert response.status_code == 302
     response = client.get("/", follow_redirects=True)
     assert response.status_code == 200
-    assert b"Fee management" in response.data
+    assert b"Fees and payments" in response.data
     assert client.get("/academic/fee-plans").status_code == 200
     assert client.get("/admin/manage/students").status_code == 403
 

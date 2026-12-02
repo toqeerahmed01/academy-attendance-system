@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+<div class="dashboard-heading">
+  <div><p class="eyebrow mb-1">Account settings</p><h1 class="h3 mb-0">My profile</h1></div>
+  <a class="btn btn-outline-primary" href="{{ url_for('auth.change_password') }}">Change password</a>
+</div>
+<div class="row g-3">
+  <div class="col-lg-8">
+    <section class="card"><div class="card-body">
+      <form method="post" enctype="multipart/form-data" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-md-6"><label class="form-label" for="name">Name</label><input class="form-control" id="name" name="name" maxlength="120" value="{{ current_user.name }}" required></div>
+        <div class="col-md-6"><label class="form-label" for="email">Email</label><input class="form-control" type="email" id="email" name="email" maxlength="160" value="{{ current_user.email or '' }}"></div>
+        {% if account_profile is not none and current_user.role in ('student', 'teacher') %}
+        <div class="col-md-6"><label class="form-label" for="phone">Phone</label><input class="form-control" id="phone" name="phone" maxlength="30" value="{{ account_profile.phone or '' }}"></div>
+        {% endif %}
+        <div class="col-12">
+          <label class="form-label" for="profile_image">Profile photo</label>
+          <input class="form-control" type="file" id="profile_image" name="profile_image" accept=".png,.jpg,.jpeg,.webp">
+          <div class="form-text">Optional PNG, JPG, or WebP image. Your linked parent can view a student's photo.</div>
+        </div>
+        {% if profile %}
+        <div class="col-12 d-flex align-items-center gap-3">
+          <img class="profile-avatar" src="{{ url_for('auth.profile_image', user_id=current_user.id) }}" alt="Current profile photo">
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="remove_profile_image" name="remove_profile_image"><label class="form-check-label" for="remove_profile_image">Remove current photo</label></div>
+        </div>
+        {% endif %}
+        <div class="col-12"><button class="btn btn-primary">Save profile</button></div>
+      </form>
+    </div></section>
+  </div>
+  <div class="col-lg-4">
+    <section class="card h-100"><div class="card-body">
+      <h2 class="h5">Account details</h2>
+      <p class="mb-1"><span class="profile-label">Username</span>{{ current_user.username }}</p>
+      <p class="mb-1"><span class="profile-label">Role</span>{{ current_user.role|title }}</p>
+      {% if current_user.student_profile %}
+      <p class="mb-0"><span class="profile-label">Roll number</span>{{ current_user.student_profile.roll_no }}</p>
+      {% endif %}
+      <p class="small text-muted mt-3 mb-0">Official enrollment, role, and permission details are maintained by the academy.</p>
+    </div></section>
+  </div>
+</div>
+{% endblock %}

@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db, utcnow
 from app.models import Enrollment, FeeInvoice, FeePlan, FeePlanInvoice
+from app.notifications import student_and_parent_user_ids, notify_users
 
 
 def invoice_totals(invoice):
@@ -89,6 +90,12 @@ def generate_due_fee_plan_invoices(as_of=None, student_ids=None):
                 with db.session.begin_nested():
                     db.session.add_all([invoice, link])
                     db.session.flush()
+                    notify_users(
+                        student_and_parent_user_ids([student_id]),
+                        "fees", f"invoice-{invoice.id}", "New fee invoice",
+                        f"{invoice.title} · due {due_date.isoformat()}",
+                        "/academic/my-fees",
+                    )
             except IntegrityError:
                 existing_link = FeePlanInvoice.query.filter_by(
                     plan_id=plan.id, student_id=student_id, period=period

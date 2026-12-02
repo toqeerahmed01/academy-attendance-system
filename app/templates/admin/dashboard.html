@@ -19,21 +19,32 @@
     <span class="dashboard-date">{{ today_label }}</span>
     {% if current_user.role == 'admin' %}
     <a class="btn btn-primary btn-sm" href="{{ url_for('admin.branding_settings') }}">Academy settings</a>
+    <a class="btn btn-outline-primary btn-sm" href="{{ url_for('admin.academic_years') }}">Academic years</a>
     {% endif %}
   </div>
 </section>
 
 <div class="dashboard-section-heading">
   <div><p class="eyebrow mb-1">Key metrics</p><h2 class="h5 mb-0">Academy at a glance</h2></div>
-  <span class="small text-muted">Current system totals</span>
+  <form method="get" class="d-flex align-items-center gap-2">
+    <label class="small text-muted" for="academic-year">Academic year</label>
+    <select class="form-select form-select-sm" id="academic-year" name="academic_year_id" onchange="this.form.submit()">
+      <option value="">All records</option>
+      {% for year in years %}
+      <option value="{{ year.id }}" {% if selected_year and selected_year.id == year.id %}selected{% endif %}>{{ year.name }}</option>
+      {% endfor %}
+    </select>
+  </form>
 </div>
 <div class="row g-3">
   {% for title, value, code, tone, note in [
     ('Students', students, 'ST', 'blue', 'Student profiles in the academy'),
     ('Teachers', teachers, 'TE', 'teal', 'Teacher profiles in the academy'),
     ('Classes', classes, 'CL', 'violet', 'Classes set up for learning'),
-    ("Today's attendance", percentage|string + '%', 'AT', 'amber', attendance_count|string + ' attendance records today')
+    ('Staff', staff_count, 'SF', 'green', 'Staff profiles in the academy'),
+    ("Today's attendance", (percentage|string + '%' if percentage is not none else '—'), 'AT', 'amber', attendance_count|string + ' attendance records today')
   ] %}
+  {% if value is not none %}
   <div class="col-6 col-xl-3">
     <article class="card metric-card metric-tone-{{ tone }} h-100">
       <div class="card-body">
@@ -41,7 +52,7 @@
         <div class="metric-title">{{ title }}</div>
         <div class="metric-value">{{ value }}</div>
         <div class="metric-note">{{ note }}</div>
-        {% if title == "Today's attendance" %}
+        {% if title == "Today's attendance" and percentage is not none %}
         <div class="metric-progress" role="progressbar" aria-label="Attendance recorded as present or late" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percentage }}">
           <div class="metric-progress-bar" style="width: {{ [percentage, 100]|min }}%"></div>
         </div>
@@ -49,6 +60,7 @@
       </div>
     </article>
   </div>
+  {% endif %}
   {% endfor %}
   {% for title, value, code, tone, note in [
     ('Invoices', invoice_count, 'FN', 'green', 'Fee invoices issued'),
@@ -70,6 +82,70 @@
     {% endif %}
   {% endfor %}
 </div>
+{% if can_manage_finance %}
+<section class="mt-4">
+  <div class="dashboard-section-heading">
+    <div><p class="eyebrow mb-1">Financial overview</p><h2 class="h5 mb-0">Collections and spending</h2></div>
+    <a class="small" href="{{ url_for('academic.expenses') }}">Manage expenses</a>
+  </div>
+  <div class="row g-3">
+    {% for title, entries, tone in [
+      ('Collected this month', monthly_income_by_currency, 'green'),
+      ('Spent this month', monthly_expenses_by_currency, 'amber'),
+      ('Collected in selected period', income_by_currency, 'teal'),
+      ('Outstanding invoices', outstanding_by_currency, 'amber'),
+      ('Pending payment reviews', pending_by_currency, 'blue'),
+      ('Expenses in selected period', expenses_by_currency, 'violet')
+    ] %}
+    <div class="col-6 col-xl-3">
+      <article class="card metric-card metric-tone-{{ tone }} h-100"><div class="card-body">
+        <div class="metric-title">{{ title }}</div>
+        {% for currency, amount in entries.items() %}
+        <div class="d-flex justify-content-between gap-2 mt-2"><strong>{{ currency }}</strong><span>{{ '%.2f'|format(amount or 0) }}</span></div>
+        {% else %}<div class="metric-note mt-2">No recorded amounts</div>{% endfor %}
+      </div></article>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% if can_manage_exams or recent_admissions or recent_activity %}
+<div class="row g-3 mt-2">
+  {% if can_manage_exams %}
+  <div class="col-xl-4">
+    <section class="card h-100"><div class="card-body">
+      <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Academic progress</p><h2 class="h5 mb-0">Examinations</h2></div></div>
+      <div class="d-flex justify-content-between border-bottom py-2"><span>Scheduled in period</span><strong>{{ exam_count }}</strong></div>
+      <div class="d-flex justify-content-between py-2"><span>Average recorded score</span><strong>{{ ('%.1f%%'|format(result_average)) if result_average is not none else '—' }}</strong></div>
+      <h3 class="h6 mt-3">Upcoming exams</h3>
+      {% for exam in upcoming_exams %}
+      <div class="small border-top py-2"><strong>{{ exam.title }}</strong><br><span class="text-muted">{{ exam.exam_date.strftime('%b %d, %Y') }} · {{ exam.academy_class.name }} · {{ exam.subject.name }}</span></div>
+      {% else %}<p class="small text-muted mb-0">No upcoming exams in this period.</p>{% endfor %}
+    </div></section>
+  </div>
+  {% endif %}
+  {% if recent_admissions %}
+  <div class="col-xl-4">
+    <section class="card h-100"><div class="card-body">
+      <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Enrollment</p><h2 class="h5 mb-0">Recent admissions</h2></div></div>
+      {% for student in recent_admissions %}
+      <div class="d-flex justify-content-between gap-2 border-top py-2"><span>{{ student.user.name }}<small class="d-block text-muted">{{ student.roll_no }}</small></span><span class="small text-muted">{{ student.user.created_at.strftime('%b %d') }}</span></div>
+      {% else %}<p class="text-muted mb-0">No admissions during this period.</p>{% endfor %}
+    </div></section>
+  </div>
+  {% endif %}
+  {% if recent_activity %}
+  <div class="col-xl-4">
+    <section class="card h-100"><div class="card-body">
+      <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">Audit trail</p><h2 class="h5 mb-0">Recent activity</h2></div></div>
+      {% for activity in recent_activity %}
+      <div class="small border-top py-2"><strong>{{ activity.action }}</strong><span class="text-muted"> · {{ activity.user.name if activity.user else 'System' }}</span><div class="text-muted">{{ activity.created_at|localtime }}{% if activity.details %} · {{ activity.details }}{% endif %}</div></div>
+      {% endfor %}
+    </div></section>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
 <section class="card dashboard-actions-card mt-4">
   <div class="card-body">
     <div class="dashboard-section-heading">
@@ -97,6 +173,10 @@
       <a class="dashboard-action" href="{{ url_for('academic.fees') }}">
         <span class="dashboard-action-icon tone-green" aria-hidden="true">FN</span>
         <span class="dashboard-action-copy"><strong>Fees and payments</strong><small>Invoices, channels, receipts</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      <a class="dashboard-action" href="{{ url_for('academic.expenses') }}">
+        <span class="dashboard-action-icon tone-violet" aria-hidden="true">EX</span>
+        <span class="dashboard-action-copy"><strong>Expense register</strong><small>Record and review spending</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
       </a>
       {% endif %}
       {% if current_user.role == 'admin' or current_user.has_permission('manage_exams') %}

@@ -13,7 +13,10 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app import db
 from app.auth import bp
 from app.image_uploads import image_path, remove_image, save_image_upload
-from app.models import Staff, Student, Teacher, User, UserProfile, log_action
+from app.models import (
+    AcademyClass, Enrollment, Exam, HomeworkAssignment, Staff, Student, Teacher,
+    User, UserProfile, log_action,
+)
 
 
 @bp.route("/", methods=["GET"])
@@ -22,22 +25,7 @@ def home():
         if current_user.must_change_password:
             return redirect(url_for("auth.change_password"))
         if current_user.role == "staff":
-            destinations = [
-                ("view_reports", "admin.dashboard", {}),
-                ("manage_finance", "academic.fees", {}),
-                ("manage_exams", "academic.exams", {}),
-                ("manage_timetable", "academic.timetable", {}),
-                ("manage_parents", "academic.parents", {}),
-                ("manage_announcements", "academic.announcements", {}),
-                ("manage_students", "admin.manage", {"entity": "students"}),
-                ("manage_teachers", "admin.manage", {"entity": "teachers"}),
-                ("manage_staff", "admin.manage", {"entity": "staff"}),
-                ("manage_classes", "admin.manage", {"entity": "classes"}),
-            ]
-            for permission, endpoint, values in destinations:
-                if current_user.has_permission(permission):
-                    return redirect(url_for(endpoint, **values))
-            return render_template("auth/staff_access.html")
+            return redirect(url_for("staff.dashboard"))
         endpoint = {
             "admin": "admin.dashboard",
             "teacher": "teacher.dashboard",
@@ -216,6 +204,98 @@ def profile_image(user_id):
     return response
 
 
+@bp.route("/profile", methods=["GET", "POST"])
+@login_required
+def edit_profile():
+    if current_user.must_change_password:
+        return redirect(url_for("auth.change_password"))
+    profile = UserProfile.query.filter_by(user_id=current_user.id).first()
+    account_profile = (
+        current_user.student_profile if current_user.role == "student"
+        else current_user.teacher_profile if current_user.role == "teacher"
+        else None
+    )
+    saved_image = None
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip()
+        phone = request.form.get("phone", "").strip()
+        upload = request.files.get("profile_image")
+        has_upload = bool(upload and upload.filename)
+        remove_current_image = request.form.get("remove_profile_image") == "on"
+        try:
+            if not name or len(name) > 120:
+                raise ValueError("Enter a name of at most 120 characters.")
+            if len(phone) > 30:
+                raise ValueError("Phone number must be at most 30 characters.")
+            normalized_email = None
+            if email:
+                try:
+                    normalized_email = validate_email(
+                        email, check_deliverability=False,
+                    ).normalized
+                except EmailNotValidError as error:
+                    raise ValueError(f"Invalid email address: {error}") from error
+                if len(normalized_email) > 160:
+                    raise ValueError("Email address is too long.")
+                duplicate = User.query.filter(
+                    func.lower(User.email) == normalized_email.lower(),
+                    User.id != current_user.id,
+                ).first()
+                if duplicate:
+                    raise ValueError("That email address is already in use.")
+            if has_upload and remove_current_image:
+                raise ValueError("Choose a new profile image or remove the current image, not both.")
+            if has_upload:
+                saved_image = save_image_upload(
+                    upload, current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], "profile-",
+                )
+
+            old_image = profile.image_filename if profile else None
+            current_user.name = name
+            current_user.email = normalized_email
+            if account_profile is not None:
+                account_profile.phone = phone or None
+            if has_upload:
+                if profile is None:
+                    profile = UserProfile(user=current_user, image_filename=saved_image)
+                    db.session.add(profile)
+                else:
+                    profile.image_filename = saved_image
+            elif remove_current_image and profile:
+                db.session.delete(profile)
+                profile = None
+
+            log_action(current_user, "updated own profile")
+            db.session.commit()
+        except ValueError as error:
+            db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_image, "profile-")
+            flash(str(error), "danger")
+        except IntegrityError:
+            db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_image, "profile-")
+            flash("The profile could not be saved because the email is already in use.", "danger")
+        except OSError:
+            db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_image, "profile-")
+            current_app.logger.exception("Could not save the uploaded profile image.")
+            flash("The profile image could not be saved. Check the upload folder permissions.", "danger")
+        except SQLAlchemyError:
+            db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_image, "profile-")
+            raise
+        else:
+            if old_image and (has_upload or remove_current_image):
+                remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], old_image, "profile-")
+            flash("Your profile has been updated.", "success")
+            return redirect(url_for("auth.edit_profile"))
+
+    return render_template(
+        "auth/profile.html", profile=profile, account_profile=account_profile,
+    )
+
+
 @bp.route("/change-password", methods=["GET", "POST"])
 @login_required
 def change_password():
@@ -242,6 +322,132 @@ def change_password():
             flash("Password updated.", "success")
             return redirect(url_for("auth.home"))
     return render_template("auth/change_password.html")
+
+
+@bp.get("/search")
+@login_required
+def search():
+    if current_user.must_change_password:
+        return redirect(url_for("auth.change_password"))
+    term = request.args.get("q", "").strip()[:80]
+    results = []
+    if len(term) >= 2:
+        def can_manage(permission):
+            return current_user.role == "admin" or (
+                current_user.role == "staff" and current_user.has_permission(permission)
+            )
+
+        def add(category, label, detail, endpoint, **values):
+            results.append({
+                "category": category, "label": label, "detail": detail,
+                "url": url_for(endpoint, **values),
+            })
+
+        can_manage_students = can_manage("manage_students")
+        can_manage_teachers = can_manage("manage_teachers")
+        can_manage_staff = can_manage("manage_staff")
+        if can_manage_students:
+            students = Student.query.join(User).filter(
+                User.name.contains(term, autoescape=True)
+            ).limit(10).all()
+            for student in students:
+                add("Student", student.user.name, f"Roll number {student.roll_no}", "admin.manage", entity="students")
+        if can_manage_teachers:
+            teachers = Teacher.query.join(User).filter(
+                User.name.contains(term, autoescape=True)
+            ).limit(10).all()
+            for teacher in teachers:
+                add("Teacher", teacher.user.name, "Teacher account", "admin.manage", entity="teachers")
+        if can_manage_staff:
+            staff_members = Staff.query.join(User).filter(
+                User.name.contains(term, autoescape=True)
+            ).limit(10).all()
+            for staff in staff_members:
+                add("Staff", staff.user.name, staff.title or "Staff account", "admin.manage", entity="staff")
+
+        if can_manage("manage_classes"):
+            classes = AcademyClass.query.filter(
+                AcademyClass.name.contains(term, autoescape=True)
+            ).limit(10).all()
+            for academy_class in classes:
+                add("Class", academy_class.name, "Academy class", "admin.manage", entity="classes")
+
+        pairs = set()
+        if current_user.role == "teacher":
+            teacher = Teacher.query.filter_by(user_id=current_user.id).first()
+            class_ids = [item.id for item in teacher.classes] if teacher else []
+            if class_ids:
+                pairs = set(db.session.query(
+                    Enrollment.class_id, Enrollment.subject_id,
+                ).filter(Enrollment.class_id.in_(class_ids)).all())
+        elif current_user.role == "student":
+            pairs = {
+                (item.class_id, item.subject_id)
+                for item in (current_user.student_profile.enrollments if current_user.student_profile else [])
+            }
+        elif current_user.role == "parent":
+            pairs = {
+                (item.class_id, item.subject_id)
+                for child in current_user.children for item in child.enrollments
+            }
+        elif can_manage("manage_exams") or can_manage("manage_learning"):
+            pairs = set(db.session.query(Enrollment.class_id, Enrollment.subject_id).all())
+
+        if current_user.role == "teacher" and pairs:
+            class_ids = {class_id for class_id, _subject_id in pairs}
+            roster = Student.query.join(User).join(Enrollment).filter(
+                Enrollment.class_id.in_(class_ids),
+                User.name.contains(term, autoescape=True),
+            ).distinct().limit(10).all()
+            for student in roster:
+                add(
+                    "Student", student.user.name, f"Roll number {student.roll_no}",
+                    "teacher.dashboard",
+                )
+        elif current_user.role == "parent":
+            for child in current_user.children:
+                if term.casefold() in child.user.name.casefold():
+                    add(
+                        "Linked student", child.user.name, f"Roll number {child.roll_no}",
+                        "academic.parent_portal",
+                    )
+        elif current_user.role == "student" and term.casefold() in current_user.name.casefold():
+            add("My profile", current_user.name, "Your account profile", "auth.edit_profile")
+
+        can_search_learning = current_user.role in ("teacher", "student", "parent") or can_manage("manage_learning")
+        can_search_exams = current_user.role in ("teacher", "student", "parent") or can_manage("manage_exams")
+        if pairs and can_search_learning:
+            from sqlalchemy import or_
+
+            assignment_filters = [
+                (HomeworkAssignment.class_id == class_id)
+                & (HomeworkAssignment.subject_id == subject_id)
+                for class_id, subject_id in pairs
+            ]
+            assignments = HomeworkAssignment.query.filter(
+                HomeworkAssignment.title.contains(term, autoescape=True),
+                or_(*assignment_filters),
+            ).limit(10).all()
+            for assignment in assignments:
+                add(
+                    "Assignment", assignment.title,
+                    f"{assignment.academy_class.name} · {assignment.subject.name}",
+                    "academic.learning",
+                )
+        if pairs and can_search_exams:
+            from sqlalchemy import or_
+
+            exam_filters = [
+                (Exam.class_id == class_id) & (Exam.subject_id == subject_id)
+                for class_id, subject_id in pairs
+            ]
+            exams = Exam.query.filter(
+                Exam.title.contains(term, autoescape=True), or_(*exam_filters),
+            ).limit(10).all()
+            for exam in exams:
+                add("Exam", exam.title, f"{exam.academy_class.name} · {exam.subject.name}", "academic.exams")
+
+    return render_template("auth/search.html", query=term, results=results)
 
 
 @bp.route("/logout", methods=["POST"])
