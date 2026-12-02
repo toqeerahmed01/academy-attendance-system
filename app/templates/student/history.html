@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}My attendance history{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">My attendance history</h1>
+<div class="table-responsive card"><table class="table table-striped mb-0">
+  <thead><tr><th>Date</th><th>Class</th><th>Subject</th><th>Status</th><th>Recorded at</th></tr></thead>
+  <tbody>{% for record in records %}
+  <tr><td>{{ record.session.start_time|localtime('%Y-%m-%d') }}</td><td>{{ record.session.academy_class.name }}</td>
+    <td>{{ record.session.subject.name }}</td><td>{{ record.status }}</td>
+    <td>{{ record.timestamp|localtime if record.timestamp else '—' }}</td></tr>
+  {% else %}<tr><td colspan="5" class="text-center text-muted py-4">No records yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

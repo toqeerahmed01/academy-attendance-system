@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Student portal{% endblock %}
+{% block content %}
+<h1 class="h3">Hello, {{ current_user.name }}</h1>
+{% if student %}
+<p class="text-muted">Roll number {{ student.roll_no }}{% if student.batch %} · {{ student.batch.name }}{% endif %}</p>
+{% endif %}
+<div class="card mb-3"><div class="card-body">
+  <h2 class="h5">My enrolled classes</h2>
+  <div class="d-flex flex-wrap gap-2">
+    {% for enrollment in enrollments %}
+      <span class="badge text-bg-light border text-dark">{{ enrollment.academy_class.name }} · {{ enrollment.subject.name }}</span>
+    {% else %}<span class="text-muted">No class enrollments found. Contact the academy office.</span>{% endfor %}
+  </div>
+</div></div>
+<div class="row g-3 my-2">
+  <div class="col-xl-7">
+    <h2 class="h5">Active class sessions</h2>
+    {% for session in sessions %}
+    <div class="card mb-2"><div class="card-body">
+      <h3 class="h6">{{ session.academy_class.name }} · {{ session.subject.name }}</h3>
+      <p class="small text-muted">Enter the code your teacher is showing. Expires {{ session.end_time|localtime }}.</p>
+      <form method="post" action="{{ url_for('student.submit') }}" class="d-flex gap-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input class="form-control code-input" name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" autocomplete="one-time-code" required>
+        <button class="btn btn-primary">Submit</button>
+      </form>
+    </div></div>
+    {% else %}<div class="alert alert-light border">There are no active sessions for your enrolled classes.</div>{% endfor %}
+  </div>
+  <div class="col-xl-5">
+    <h2 class="h5">Attendance by subject</h2>
+    <div class="card"><div class="list-group list-group-flush">
+      {% for subject, totals in subject_totals.items() %}
+      <div class="list-group-item d-flex justify-content-between"><span>{{ subject }}</span>
+        <strong>{{ (totals[0] * 100 / totals[1])|round|int }}%</strong></div>
+      {% else %}<div class="list-group-item text-muted">No attendance records yet.</div>{% endfor %}
+    </div></div>
+  </div>
+</div>
+<h2 class="h5 mt-4">Attendance calendar · {{ current_month.strftime('%B %Y') }}</h2>
+<div class="table-responsive card mb-4"><table class="table table-bordered text-center mb-0">
+  <thead><tr>{% for day_name in ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}<th>{{ day_name }}</th>{% endfor %}</tr></thead>
+  <tbody>
+    {% for week in month_days %}<tr>
+      {% for day in week %}
+        {% if day %}
+          {% set day_statuses = calendar_records.get(day, []) %}
+          <td class="calendar-day"><span class="fw-semibold">{{ day }}</span>
+            {% if day_statuses %}
+              <span class="d-block badge text-bg-{{ 'danger' if 'absent' in day_statuses else ('warning' if 'late' in day_statuses else 'success') }}">
+                {{ 'Absent' if 'absent' in day_statuses else ('Late' if 'late' in day_statuses else 'Present') }}
+              </span>
+            {% endif %}
+          </td>
+        {% else %}<td class="calendar-day bg-light"></td>{% endif %}
+      {% endfor %}
+    </tr>{% endfor %}
+  </tbody>
+</table></div>
+<h2 class="h5 mt-4">Recent attendance</h2>
+<div class="table-responsive card"><table class="table table-striped mb-0">
+  <thead><tr><th>Date</th><th>Class / subject</th><th>Status</th></tr></thead>
+  <tbody>{% for record in records %}
+  <tr><td>{{ record.session.start_time|localtime }}</td><td>{{ record.session.academy_class.name }} / {{ record.session.subject.name }}</td>
+  <td><span class="badge text-bg-{{ 'success' if record.status == 'present' else ('warning' if record.status == 'late' else 'danger') }}">{{ record.status }}</span></td></tr>
+  {% else %}<tr><td colspan="3" class="text-center text-muted py-4">No records yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Attendance session{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+  <div><h1 class="h3 mb-1">{{ attendance_session.academy_class.name }} · {{ attendance_session.subject.name }}</h1>
+    <p class="text-muted">Started {{ attendance_session.start_time|localtime }} · Expires {{ attendance_session.end_time|localtime }}</p></div>
+  {% if attendance_session.status == 'open' %}
+  <form method="post" action="{{ url_for('teacher.end_session', session_id=attendance_session.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-outline-danger" data-confirm="Close this session and mark missing students absent?">Close session</button>
+  </form>
+  {% else %}<span class="badge text-bg-secondary">Closed</span>{% endif %}
+</div>
+{% if attendance_session.status == 'open' %}
+<div class="code-panel my-4 text-center">
+  <div class="text-uppercase small fw-semibold">Share this code with your class</div>
+  <div class="attendance-code" aria-label="Attendance code">{{ attendance_session.code }}</div>
+  <div class="small">Students must enter the code before expiry.</div>
+</div>
+{% endif %}
+<h2 class="h5">Live submissions <span id="record-count" class="badge text-bg-primary">{{ attendance_session.records|length }}</span></h2>
+<div class="table-responsive card"><table class="table table-striped mb-0">
+  <thead><tr><th>Student</th><th>Roll number</th><th>Status</th></tr></thead>
+  <tbody id="live-records">
+  {% for record in attendance_session.records %}
+  <tr><td>{{ record.student.user.name }}</td><td>{{ record.student.roll_no }}</td><td>{{ record.status }}</td></tr>
+  {% else %}<tr><td colspan="3" class="text-muted text-center">Waiting for submissions…</td></tr>{% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const body = document.getElementById("live-records");
+  if (!body) return;
+  const poll = async () => {
+    try {
+      const response = await fetch({{ url_for('api.teacher_live', session_id=attendance_session.id)|tojson }});
+      if (!response.ok) return;
+      const data = await response.json();
+      document.getElementById("record-count").textContent = data.records.length;
+      body.replaceChildren(...(data.records.length ? data.records.map(record => {
+        const row = document.createElement("tr");
+        [record.name, record.roll_no, record.status].forEach(value => {
+          const cell = document.createElement("td");
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+        return row;
+      }) : [Object.assign(document.createElement("tr"), {innerHTML: '<td colspan="3" class="text-muted text-center">Waiting for submissions…</td>'})]));
+    } catch (error) { console.error("Could not refresh attendance:", error); }
+  };
+  window.setInterval(poll, 5000);
+})();
+</script>
+{% endblock %}

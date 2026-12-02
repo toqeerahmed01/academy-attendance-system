@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Restore database backup{% endblock %}
+{% block content %}
+<h1 class="h3">Restore database backup</h1>
+<div class="alert alert-warning">
+  Restoring replaces the current database and all changes made since the backup. Download a fresh backup first.
+</div>
+<form method="post" enctype="multipart/form-data" class="card card-body" onsubmit="return window.confirm('Replace the current academy database with this backup?');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="form-label" for="database">SQLite backup file</label>
+  <input class="form-control mb-3" type="file" id="database" name="database" accept=".json,.sqlite,.sqlite3,.db" required>
+  <label class="form-check mb-3">
+    <input class="form-check-input" type="checkbox" name="confirm_restore" value="yes" required>
+    <span class="form-check-label">I understand that the uploaded backup will replace the current database.</span>
+  </label>
+  <button class="btn btn-danger align-self-start">Restore database</button>
+</form>
+{% endblock %}

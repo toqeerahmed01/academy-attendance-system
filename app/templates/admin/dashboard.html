@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Admin dashboard{% endblock %}
+{% block content %}
+<h1 class="h3 mb-4">Academy overview</h1>
+<div class="row g-3">
+  {% for title, value in [('Students', students), ('Teachers', teachers), ('Classes', classes), ("Today's attendance", percentage|string + '%')] %}
+  <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body">
+    <div class="text-muted">{{ title }}</div><div class="display-6 fw-semibold">{{ value }}</div>
+  </div></div></div>
+  {% endfor %}
+</div>
+<div class="card mt-4"><div class="card-body">
+  <h2 class="h5">Quick actions</h2>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="{{ url_for('admin.manage', entity='students') }}">Manage students</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('admin.manage', entity='teachers') }}">Manage teachers</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('admin.reports') }}">Open reports</a>
+  </div>
+</div></div>
+{% endblock %}

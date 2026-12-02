@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Academy Attendance{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+{% if current_user.is_authenticated %}
+<nav class="navbar navbar-dark bg-primary">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-semibold" href="{{ url_for('auth.home') }}">Academy Attendance</a>
+    <span class="navbar-text text-white">{{ current_user.name }}</span>
+    <form method="post" action="{{ url_for('auth.logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-outline-light btn-sm">Sign out</button>
+    </form>
+  </div>
+</nav>
+<div class="container-fluid">
+  <div class="row">
+    <aside class="col-lg-2 sidebar py-3">
+      {% if current_user.role in ('admin', 'staff') %}
+        <div class="small text-uppercase text-muted fw-bold mb-2">Administration</div>
+        {% if current_user.role == 'admin' or current_user.has_permission('view_reports') %}
+          <a href="{{ url_for('admin.dashboard') }}">Dashboard</a>
+          <a href="{{ url_for('admin.reports') }}">Attendance reports</a>
+        {% endif %}
+        {% for entity, permission, label in [
+          ('students','manage_students','Students'),('teachers','manage_teachers','Teachers'),
+          ('staff','manage_staff','Staff'),('classes','manage_classes','Classes'),
+          ('subjects','manage_classes','Subjects'),('batches','manage_classes','Batches'),
+          ('enrollments','manage_classes','Enrollments')] %}
+          {% if current_user.role == 'admin' or current_user.has_permission(permission) %}
+            <a href="{{ url_for('admin.manage', entity=entity) }}">{{ label }}</a>
+          {% endif %}
+        {% endfor %}
+        {% if current_user.role == 'admin' %}
+          <a href="{{ url_for('admin.audit') }}">Audit log</a>
+          <a href="{{ url_for('admin.backup') }}">Download database backup</a>
+          <a href="{{ url_for('admin.restore') }}">Restore database backup</a>
+        {% endif %}
+      {% elif current_user.role == 'teacher' %}
+        <a href="{{ url_for('teacher.dashboard') }}">My classes</a>
+        <a href="{{ url_for('teacher.history') }}">Session history</a>
+      {% else %}
+        <a href="{{ url_for('student.dashboard') }}">My attendance</a>
+        <a href="{{ url_for('student.history') }}">Attendance history</a>
+      {% endif %}
+      <a href="{{ url_for('auth.change_password') }}">Change password</a>
+    </aside>
+    <main class="col-lg-10 px-3 px-md-4 py-4">
+{% else %}
+<main class="container py-5">
+{% endif %}
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="alert alert-{{ category }} alert-dismissible" role="alert">
+        {{ message }} <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+    {% endfor %}
+  {% endwith %}
+  {% block content %}{% endblock %}
+{% if current_user.is_authenticated %}
+    </main>
+  </div>
+</div>
+{% else %}
+</main>
+{% endif %}
+<script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

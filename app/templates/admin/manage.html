@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Administration{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0">{{ title }}</h1>
+  <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#record-form">
+    {{ 'Edit record' if item else 'Add record' }}
+  </button>
+</div>
+<div class="collapse {{ 'show' if item else '' }} mb-4" id="record-form">
+  <div class="card"><div class="card-body">
+    <h2 class="h5">{{ 'Edit' if item else 'Add' }} {{ singular|lower }}</h2>
+    <form method="post" class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% for field, label in fields %}
+      <div class="col-md-6">
+        <label class="form-label" for="{{ field }}">{{ label }}</label>
+        {% if field == 'batch_id' %}
+          <select class="form-select" name="{{ field }}" id="{{ field }}"><option value="">No batch</option>
+            {% for batch in batches %}<option value="{{ batch.id }}" {% if item and item.batch_id == batch.id %}selected{% endif %}>{{ batch.id }} — {{ batch.name }}</option>{% endfor %}
+          </select>
+        {% elif field == 'password' %}
+          <input class="form-control" type="password" name="{{ field }}" id="{{ field }}" minlength="10" {% if not item %}required{% endif %} autocomplete="new-password">
+          {% if item %}<div class="form-text">Leave blank to keep the current password.</div>{% endif %}
+        {% else %}
+          {% if field == 'class_ids' %}
+            {% set value = item.classes|map(attribute='id')|join(',') if item else '' %}
+          {% else %}
+            {% set value = (item.user|attr(field) if item and entity in ('students','teachers','staff') and field in ('name','username','email') else (item|attr(field) if item else '')) %}
+          {% endif %}
+          <input class="form-control" name="{{ field }}" id="{{ field }}" value="{{ value if value is not none else '' }}" {% if field in ('name','username','roll_no') %}required{% endif %}>
+        {% endif %}
+      </div>
+      {% endfor %}
+      <div class="col-12"><button class="btn btn-success">Save</button>
+        {% if item %}<a class="btn btn-outline-secondary" href="{{ url_for('admin.manage', entity=entity) }}">Cancel</a>{% endif %}
+      </div>
+    </form>
+  </div></div>
+</div>
+<form class="row g-2 mb-3" method="get">
+  <div class="col-sm-8 col-md-5"><input class="form-control" name="q" value="{{ search }}" placeholder="Search"></div>
+  <div class="col-auto"><button class="btn btn-outline-primary">Search</button></div>
+</form>
+<div class="table-responsive card">
+  <table class="table table-hover align-middle mb-0">
+    <thead><tr>
+      <th><a class="table-sort" href="{{ url_for('admin.manage', entity=entity, q=search, sort='id') }}">ID</a></th>
+      <th><a class="table-sort" href="{{ url_for('admin.manage', entity=entity, q=search, sort='name') }}">{{ singular }}</a></th>
+      <th>Actions</th></tr></thead>
+    <tbody>
+      {% for row in pagination.items %}
+      <tr><td>{{ row.id }}</td><td>{{ label_func(entity, row) }}</td><td>
+        <div class="d-flex flex-wrap gap-2">
+          <a class="btn btn-sm btn-outline-primary" href="{{ url_for('admin.manage', entity=entity, edit=row.id) }}">Edit</a>
+          {% if entity == 'staff' %}<a class="btn btn-sm btn-outline-secondary" href="{{ url_for('admin.staff_permissions', user_id=row.user_id) }}">Permissions</a>{% endif %}
+          {% if entity in ('students','teachers','staff') %}
+          <form method="post" action="{{ url_for('admin.user_security', user_id=row.user_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle">
+            <button class="btn btn-sm btn-outline-warning" data-confirm="Change account active state?">{{ 'Deactivate' if row.user.is_active else 'Activate' }}</button>
+          </form>
+          <form method="post" action="{{ url_for('admin.user_security', user_id=row.user_id) }}" class="d-flex gap-1">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset">
+            <input class="form-control form-control-sm" name="password" type="password" placeholder="Temporary password" minlength="10" required>
+            <button class="btn btn-sm btn-outline-secondary" data-confirm="Reset this user's password?">Reset</button>
+          </form>
+          {% endif %}
+          <form method="post" action="{{ url_for('admin.delete_item', entity=entity, item_id=row.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-danger" data-confirm="Delete this record? This may be blocked if it is in use.">Delete</button>
+          </form>
+        </div>
+      </td></tr>
+      {% else %}<tr><td colspan="3" class="text-center text-muted py-4">No records found.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+<nav class="mt-3" aria-label="Pagination"><ul class="pagination">
+  {% if pagination.has_prev %}<li class="page-item"><a class="page-link" href="{{ url_for('admin.manage', entity=entity, page=pagination.prev_num, q=search, sort=sort) }}">Previous</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">Page {{ pagination.page }} of {{ pagination.pages or 1 }}</span></li>
+  {% if pagination.has_next %}<li class="page-item"><a class="page-link" href="{{ url_for('admin.manage', entity=entity, page=pagination.next_num, q=search, sort=sort) }}">Next</a></li>{% endif %}
+</ul></nav>
+{% endblock %}

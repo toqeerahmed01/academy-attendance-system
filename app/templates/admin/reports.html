@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Attendance reports{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Attendance reports</h1>
+<form method="get" class="card card-body mb-3">
+  <div class="row g-3 align-items-end">
+    <div class="col-sm-6 col-lg-2"><label class="form-label">From</label><input class="form-control" type="date" name="from" value="{{ request.args.get('from','') }}"></div>
+    <div class="col-sm-6 col-lg-2"><label class="form-label">To</label><input class="form-control" type="date" name="to" value="{{ request.args.get('to','') }}"></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label">Class</label><select class="form-select" name="class_id"><option value="">All classes</option>
+      {% for item in classes %}<option value="{{ item.id }}" {% if request.args.get('class_id')|int == item.id %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+    </select></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label">Student</label><select class="form-select" name="student_id"><option value="">All students</option>
+      {% for item in students %}<option value="{{ item.id }}" {% if request.args.get('student_id')|int == item.id %}selected{% endif %}>{{ item.user.name }} ({{ item.roll_no }})</option>{% endfor %}
+    </select></div>
+    <div class="col-lg-2"><button class="btn btn-primary w-100">Filter</button></div>
+  </div>
+</form>
+<div class="d-flex gap-2 mb-3">
+  <a class="btn btn-outline-success" href="{{ csv_url }}">Export CSV</a>
+  <a class="btn btn-outline-danger" href="{{ pdf_url }}">Export PDF</a>
+</div>
+<div class="table-responsive card"><table class="table table-striped mb-0">
+  <thead><tr><th>Date</th><th>Student</th><th>Class / subject</th><th>Status</th><th>Marked</th><th>Override</th></tr></thead>
+  <tbody>{% for row in rows %}
+    <tr><td>{{ row.session.start_time|localtime }}</td><td>{{ row.student.user.name }} <span class="text-muted">({{ row.student.roll_no }})</span></td>
+    <td>{{ row.session.academy_class.name }} / {{ row.session.subject.name }}</td><td><span class="badge text-bg-{{ 'success' if row.status == 'present' else ('warning' if row.status == 'late' else 'danger') }}">{{ row.status }}</span></td>
+    <td>{{ row.timestamp|localtime if row.timestamp else '—' }}
+      {% if row.ip_flagged %}<div><span class="badge text-bg-warning">Outside LAN subnet</span></div>{% endif %}
+      {% if row.edit_reason %}<div class="small text-muted">{{ row.edit_reason }}</div>{% endif %}</td>
+    <td>{% if current_user.role == 'admin' or current_user.has_permission('edit_attendance') %}
+      <form method="post" action="{{ url_for('admin.edit_attendance', record_id=row.id) }}" class="d-flex flex-wrap gap-1">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select class="form-select form-select-sm" name="status"><option value="present">Present</option><option value="late">Late</option><option value="absent">Absent</option></select>
+        <input class="form-control form-control-sm" name="reason" placeholder="Reason" required minlength="5">
+        <button class="btn btn-sm btn-outline-primary">Save</button>
+      </form>{% endif %}
+    </td></tr>
+  {% else %}<tr><td colspan="6" class="text-center text-muted py-4">No attendance records match these filters.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}
