@@ -159,6 +159,12 @@
         <span class="dashboard-action-copy"><strong>Manage students</strong><small>Profiles and enrollments</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
       </a>
       {% endif %}
+      {% if current_user.role == 'admin' or current_user.has_permission('manage_admissions') %}
+      <a class="dashboard-action" href="{{ url_for('admin.admissions') }}">
+        <span class="dashboard-action-icon tone-teal" aria-hidden="true">AD</span>
+        <span class="dashboard-action-copy"><strong>Admissions</strong><small>Register students and assign classes</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
       {% if current_user.role == 'admin' or current_user.has_permission('manage_teachers') %}
       <a class="dashboard-action" href="{{ url_for('admin.manage', entity='teachers') }}">
         <span class="dashboard-action-icon tone-teal" aria-hidden="true">TE</span>

@@ -403,7 +403,7 @@ def dashboard():
         result_average = result_query.scalar()
 
     recent_admissions = []
-    if can_manage_students:
+    if can_manage_students or current_user.has_permission("manage_admissions"):
         admission_query = Student.query.join(User)
         admission_query = in_year_datetime(admission_query, User.created_at)
         recent_admissions = admission_query.order_by(User.created_at.desc()).limit(5).all()
@@ -433,6 +433,160 @@ def dashboard():
                            recent_admissions=recent_admissions, recent_activity=recent_activity,
                            can_manage_finance=can_manage_finance,
                            can_manage_exams=can_manage_exams)
+
+
+@bp.route("/admissions", methods=["GET", "POST"])
+@login_required
+def admissions():
+    if current_user.must_change_password:
+        return redirect(url_for("auth.change_password"))
+    _require("manage_admissions")
+    saved_profile_image = None
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        username = request.form.get("username", "").strip()
+        email = request.form.get("email", "").strip()
+        password = request.form.get("password", "")
+        roll_no = request.form.get("roll_no", "").strip()
+        phone = request.form.get("phone", "").strip()
+        guardian = request.form.get("guardian", "").strip()
+        upload = request.files.get("profile_image")
+        try:
+            if not name or len(name) > 120 or not username or len(username) > 64:
+                raise ValueError("Enter a student name and username within the length limits.")
+            if len(password) < 10:
+                raise ValueError("The temporary password must contain at least 10 characters.")
+            if not roll_no or len(roll_no) > 40:
+                raise ValueError("Enter a roll number of at most 40 characters.")
+            if len(phone) > 30 or len(guardian) > 120:
+                raise ValueError("Phone or guardian information is too long.")
+            if User.query.filter_by(username=username).first():
+                raise ValueError("That username is already in use.")
+            if Student.query.filter_by(roll_no=roll_no).first():
+                raise ValueError("That roll number is already in use.")
+            normalized_email = None
+            if email:
+                try:
+                    normalized_email = validate_email(
+                        email, check_deliverability=False,
+                    ).normalized
+                except EmailNotValidError as error:
+                    raise ValueError(f"Invalid email address: {error}") from error
+                if len(normalized_email) > 160:
+                    raise ValueError("Email address is too long.")
+                if User.query.filter(func.lower(User.email) == normalized_email.lower()).first():
+                    raise ValueError("That email address is already in use.")
+
+            raw_batch_id = request.form.get("batch_id", "").strip()
+            try:
+                batch_id = int(raw_batch_id) if raw_batch_id else None
+            except ValueError:
+                raise ValueError("Choose a valid batch.") from None
+            batch = db.session.get(Batch, batch_id) if batch_id else None
+            if batch_id and batch is None:
+                raise ValueError("Choose a valid batch.")
+            selected_pairs = set()
+            for value in request.form.getlist("class_subjects"):
+                try:
+                    class_id, subject_id = (int(part) for part in value.split(":", 1))
+                except (TypeError, ValueError):
+                    raise ValueError("Choose valid classes and subjects.") from None
+                if (
+                    db.session.get(AcademyClass, class_id) is None
+                    or db.session.get(Subject, subject_id) is None
+                ):
+                    raise ValueError("One of the selected classes or subjects no longer exists.")
+                selected_pairs.add((class_id, subject_id))
+            if not selected_pairs:
+                raise ValueError("Select at least one class and subject for this admission.")
+
+            user = User(
+                name=name, username=username, email=normalized_email, role="student",
+                is_active=True, must_change_password=True,
+            )
+            user.set_password(password)
+            db.session.add(user)
+            db.session.flush()
+            student = Student(
+                user=user, roll_no=roll_no, batch=batch,
+                phone=phone or None, guardian=guardian or None,
+            )
+            db.session.add(student)
+            db.session.flush()
+            db.session.add_all([
+                Enrollment(
+                    student_id=student.id, class_id=class_id, subject_id=subject_id,
+                )
+                for class_id, subject_id in selected_pairs
+            ])
+            if upload and upload.filename:
+                saved_profile_image = save_image_upload(
+                    upload, current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"],
+                    "profile-",
+                )
+                db.session.add(UserProfile(
+                    user=user, image_filename=saved_profile_image,
+                ))
+            log_action(
+                current_user, "admitted student",
+                f"student={student.id}; roll={student.roll_no}",
+            )
+            db.session.commit()
+            flash(
+                f"{student.user.name} was admitted and enrolled. They must change the temporary password at first sign-in.",
+                "success",
+            )
+            return redirect(url_for("admin.admissions"))
+        except ValueError as error:
+            db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"],
+                saved_profile_image, "profile-",
+            )
+            flash(str(error), "danger")
+        except IntegrityError:
+            db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"],
+                saved_profile_image, "profile-",
+            )
+            flash("The admission conflicts with an existing username, email, roll number, or enrollment.", "danger")
+        except OSError:
+            db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"],
+                saved_profile_image, "profile-",
+            )
+            current_app.logger.exception("Could not save an admission profile photo.")
+            flash("The profile photo could not be saved. Check the upload folder permissions.", "danger")
+        except SQLAlchemyError:
+            db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"],
+                saved_profile_image, "profile-",
+            )
+            raise
+
+    term = request.args.get("q", "").strip()[:80]
+    query = Student.query.join(User)
+    if term:
+        query = query.filter(or_(
+            User.name.contains(term, autoescape=True),
+            User.username.contains(term, autoescape=True),
+            Student.roll_no.contains(term, autoescape=True),
+        ))
+    admitted_students = query.order_by(User.created_at.desc()).limit(200).all()
+    classes = AcademyClass.query.order_by(AcademyClass.name).all()
+    subjects = Subject.query.order_by(Subject.name).all()
+    class_subject_options = [
+        (academy_class, subject)
+        for academy_class in classes for subject in subjects
+    ]
+    return render_template(
+        "admin/admissions.html", students=admitted_students, search=term,
+        batches=Batch.query.order_by(Batch.name).all(),
+        class_subject_options=class_subject_options,
+    )
 
 
 @bp.route("/academic-years", methods=["GET", "POST"])

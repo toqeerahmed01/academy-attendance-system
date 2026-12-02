@@ -59,7 +59,11 @@
         <button class="btn btn-primary w-100">Create account</button>
       </div>
     </form>
-    <p class="mt-3 mb-0 text-center"><a href="{{ url_for('auth.login') }}">Back to sign in</a></p>
+    <div class="returning-account returning-account-register mt-4">
+      <div><strong>Already have an account?</strong><span>Sign in to your {{ academy_name }} portal.</span></div>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('auth.login') }}">Sign in</a>
+    </div>
+    <p class="small mt-3 mb-0 text-center"><a href="{{ url_for('auth.home') }}">Return to {{ academy_name }} home</a></p>
   </div>
 </div>
 {% endblock %}

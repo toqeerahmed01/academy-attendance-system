@@ -129,6 +129,70 @@ def test_staff_without_permission_cannot_manage_students(client, app):
     assert response.status_code == 302
     response = client.get("/admin/manage/students")
     assert response.status_code == 403
+    assert client.get("/admin/admissions").status_code == 403
+
+
+def test_admin_can_grant_staff_admissions_access_and_admit_students(client, app):
+    with app.app_context():
+        admin = User(name="Admin", username="admin", role="admin")
+        admin.set_password("AdminPassword123!")
+        staff_user = User(
+            name="Accountant", username="accountant", role="staff", is_active=True,
+        )
+        staff_user.set_password("AccountantPassword123!")
+        academy_class = AcademyClass(name="Admissions Class")
+        subject = Subject(name="Admissions Subject")
+        db.session.add_all([admin, staff_user, academy_class, subject])
+        db.session.add(Setting(key="academy_name", value="Northside Academy"))
+        db.session.add_all([
+            Permission(name=name, description=description)
+            for name, description in PERMISSIONS.items()
+        ])
+        db.session.commit()
+        staff_id = staff_user.id
+        class_subject = f"{academy_class.id}:{subject.id}"
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    permissions_page = client.get(f"/admin/staff/{staff_id}/permissions")
+    assert permissions_page.status_code == 200
+    assert b"manage_admissions" in permissions_page.data
+    assert client.post(f"/admin/staff/{staff_id}/permissions", data={
+        "permissions": ["manage_admissions"],
+    }).status_code == 302
+    client.post("/logout")
+
+    client.post("/login", data={
+        "username": "accountant", "password": "AccountantPassword123!",
+    })
+    admissions_page = client.get("/admin/admissions")
+    assert admissions_page.status_code == 200
+    assert b"Northside Academy admissions" in admissions_page.data
+    assert b"Admit student" in admissions_page.data
+    assert client.get("/admin/manage/students").status_code == 403
+
+    response = client.post("/admin/admissions", data={
+        "name": "New Admission",
+        "username": "newadmission",
+        "email": "",
+        "password": "Temporary123!",
+        "roll_no": "N-100",
+        "phone": "",
+        "guardian": "",
+        "batch_id": "",
+        "class_subjects": [class_subject],
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        user = User.query.filter_by(username="newadmission").one()
+        student = Student.query.filter_by(user_id=user.id).one()
+        assert user.role == "student"
+        assert user.is_active is True
+        assert user.must_change_password is True
+        assert user.check_password("Temporary123!")
+        assert student.roll_no == "N-100"
+        enrollment = Enrollment.query.filter_by(student_id=student.id).one()
+        assert enrollment.class_id == academy_class.id
+        assert enrollment.subject_id == subject.id
 
 
 def test_staff_can_self_serve_attendance_without_management_permission(client, app):
@@ -1103,9 +1167,14 @@ def test_public_home_is_academy_branded_and_offers_role_access(client, app):
     assert b"Staff sign up" in response.data
     assert b"Admin sign in" in response.data
     assert b"Parent sign in" in response.data
+    assert b"Already have an account?" in response.data
+    assert b"Continue to your Silver Oak Academy portal." in response.data
     assert b"created by the academy" in response.data
     assert client.get("/register/parent").status_code == 404
     assert b"Parents and guardians use this same sign-in form" in client.get("/login").data
+    registration = client.get("/register/student")
+    assert b"Sign in to your Silver Oak Academy portal." in registration.data
+    assert b"Return to Silver Oak Academy home" in registration.data
 
 
 def test_student_can_self_register_and_sign_in(client, app):

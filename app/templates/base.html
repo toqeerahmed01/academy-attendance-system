@@ -72,6 +72,9 @@
           <a href="{{ url_for('admin.dashboard') }}">Dashboard</a>
           <a href="{{ url_for('admin.reports') }}">Attendance reports</a>
         {% endif %}
+        {% if current_user.role == 'admin' or current_user.has_permission('manage_admissions') %}
+          <a href="{{ url_for('admin.admissions') }}">Admissions</a>
+        {% endif %}
         {% for entity, permission, label in [
           ('students','manage_students','Students'),('teachers','manage_teachers','Teachers'),
           ('staff','manage_staff','Staff'),('classes','manage_classes','Classes'),

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Admissions · {{ academy_name }}{% endblock %}
+{% block content %}
+<section class="dashboard-hero mb-4">
+  <div class="dashboard-hero-main">
+    {% if academy_logo %}
+    <img class="dashboard-brand-logo" src="{{ url_for('admin.academy_logo', filename=academy_logo) }}" alt="">
+    {% else %}
+    <span class="dashboard-brand-mark" aria-hidden="true">{{ academy_name[:1]|upper }}</span>
+    {% endif %}
+    <div><p class="eyebrow mb-1">Student intake</p><h1 class="dashboard-welcome">{{ academy_name }} admissions</h1><p class="dashboard-subtitle mb-0">Register a student, assign their initial classes, and prepare their academy portal account.</p></div>
+  </div>
+  <div class="dashboard-hero-side"><span class="dashboard-live"><span aria-hidden="true"></span>Admissions workspace</span><a class="btn btn-outline-primary btn-sm" href="{{ url_for('admin.dashboard') }}">Back to dashboard</a></div>
+</section>
+
+<div class="row g-3">
+  <div class="col-xl-5">
+    <section class="card h-100"><div class="card-body">
+      <div class="dashboard-section-heading"><div><p class="eyebrow mb-1">New student</p><h2 class="h5 mb-0">Create an admission</h2></div></div>
+      <p class="small text-muted">The student account is activated immediately and must set a personal password on first sign-in.</p>
+      <form method="post" enctype="multipart/form-data" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="col-sm-6"><label class="form-label" for="name">Student name</label><input class="form-control" id="name" name="name" maxlength="120" value="{{ request.form.get('name', '') }}" autocomplete="name" required></div>
+        <div class="col-sm-6"><label class="form-label" for="roll_no">Roll number</label><input class="form-control" id="roll_no" name="roll_no" maxlength="40" value="{{ request.form.get('roll_no', '') }}" required></div>
+        <div class="col-sm-6"><label class="form-label" for="username">Portal username</label><input class="form-control" id="username" name="username" maxlength="64" value="{{ request.form.get('username', '') }}" autocomplete="username" required></div>
+        <div class="col-sm-6"><label class="form-label" for="email">Email <span class="text-muted">(optional)</span></label><input class="form-control" type="email" id="email" name="email" maxlength="160" value="{{ request.form.get('email', '') }}" autocomplete="email"></div>
+        <div class="col-sm-6"><label class="form-label" for="phone">Phone <span class="text-muted">(optional)</span></label><input class="form-control" type="tel" id="phone" name="phone" maxlength="30" value="{{ request.form.get('phone', '') }}" autocomplete="tel"></div>
+        <div class="col-sm-6"><label class="form-label" for="guardian">Parent or guardian <span class="text-muted">(optional)</span></label><input class="form-control" id="guardian" name="guardian" maxlength="120" value="{{ request.form.get('guardian', '') }}"></div>
+        <div class="col-sm-6"><label class="form-label" for="batch_id">Batch <span class="text-muted">(optional)</span></label>
+          <select class="form-select" id="batch_id" name="batch_id"><option value="">No batch</option>{% for batch in batches %}<option value="{{ batch.id }}" {% if request.form.get('batch_id')|int == batch.id %}selected{% endif %}>{{ batch.name }}{% if batch.time_label %} · {{ batch.time_label }}{% endif %}</option>{% endfor %}</select>
+        </div>
+        <div class="col-sm-6"><label class="form-label" for="password">Temporary password</label><input class="form-control" type="password" id="password" name="password" minlength="10" autocomplete="new-password" required><div class="form-text">At least 10 characters; the student changes it at first sign-in.</div></div>
+        <div class="col-12"><label class="form-label" for="class_subjects">Initial classes and subjects</label>
+          <select class="form-select" id="class_subjects" name="class_subjects" multiple size="5" required aria-describedby="class-subject-help">
+            {% for academy_class, subject in class_subject_options %}
+            {% set option_value = academy_class.id|string + ':' + subject.id|string %}
+            <option value="{{ option_value }}" {% if option_value in request.form.getlist('class_subjects') %}selected{% endif %}>{{ academy_class.name }} · {{ subject.name }}</option>
+            {% endfor %}
+          </select>
+          <div class="form-text" id="class-subject-help">Select one or more pairs. Hold Ctrl (Windows) or Command (Mac) to select multiple.</div>
+        </div>
+        <div class="col-12"><label class="form-label" for="profile_image">Student photo <span class="text-muted">(optional)</span></label><input class="form-control" type="file" id="profile_image" name="profile_image" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"><div class="form-text">PNG, JPG, or WebP; maximum 2 MB. Stored privately.</div></div>
+        <div class="col-12"><button class="btn btn-primary w-100">Admit student</button></div>
+      </form>
+    </div></section>
+  </div>
+
+  <div class="col-xl-7">
+    <section class="card"><div class="card-body">
+      <div class="dashboard-section-heading">
+        <div><p class="eyebrow mb-1">Student records</p><h2 class="h5 mb-0">Recent admissions</h2></div>
+        <span class="small text-muted">Latest 200 records</span>
+      </div>
+      <form class="row g-2 mb-3" method="get" action="{{ url_for('admin.admissions') }}">
+        <div class="col"><label class="visually-hidden" for="admissions-search">Search admissions</label><input class="form-control" id="admissions-search" name="q" value="{{ search }}" maxlength="80" placeholder="Search name, username, or roll number"></div>
+        <div class="col-auto"><button class="btn btn-outline-primary">Search</button></div>
+      </form>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 mobile-stack-table">
+          <thead><tr><th>Student</th><th>Admission date</th><th>Batch</th><th>Class and subject</th></tr></thead>
+          <tbody>
+            {% for student in students %}
+            <tr>
+              <td data-label="Student"><strong>{{ student.user.name }}</strong><small class="d-block text-muted">{{ student.roll_no }} · {{ student.user.username }}</small></td>
+              <td data-label="Admission date">{{ student.user.created_at.strftime('%b %d, %Y') }}</td>
+              <td data-label="Batch">{{ student.batch.name if student.batch else 'Not assigned' }}</td>
+              <td data-label="Class and subject">{% for enrollment in student.enrollments %}<span class="badge text-bg-light border text-dark me-1 mb-1">{{ enrollment.academy_class.name }} · {{ enrollment.subject.name }}</span>{% else %}<span class="text-muted">No enrollment</span>{% endfor %}</td>
+            </tr>
+            {% else %}<tr><td colspan="4" class="text-center text-muted py-4">No matching student admissions found.</td></tr>{% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div></section>
+  </div>
+</div>
+{% endblock %}

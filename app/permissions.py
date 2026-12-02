@@ -2,6 +2,7 @@
 
 PERMISSIONS = {
     "manage_students": "Create and maintain student accounts and records",
+    "manage_admissions": "Admit students and assign their initial class enrollments",
     "manage_teachers": "Create and maintain teacher accounts and assignments",
     "manage_staff": "Manage staff accounts and their permissions",
     "manage_classes": "Manage classes, subjects, batches, and enrollments",

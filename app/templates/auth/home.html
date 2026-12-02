@@ -28,7 +28,10 @@
 <section id="create-account" class="mb-4">
   <div class="dashboard-section-heading">
     <div><p class="eyebrow mb-1">Get started</p><h2 class="h4 mb-0">Choose your portal access</h2></div>
-    <a class="small" href="{{ url_for('auth.login') }}">Already have an account? Sign in</a>
+    <div class="returning-account">
+      <div><strong>Already have an account?</strong><span>Continue to your {{ academy_name }} portal.</span></div>
+      <a class="btn btn-primary btn-sm" href="{{ url_for('auth.login') }}">Sign in</a>
+    </div>
   </div>
   <div class="public-access-grid">
     <article class="card public-access-card">
