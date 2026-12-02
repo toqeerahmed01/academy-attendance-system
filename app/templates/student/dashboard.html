@@ -5,6 +5,17 @@
 {% if student %}
 <p class="text-muted">Roll number {{ student.roll_no }}{% if student.batch %} · {{ student.batch.name }}{% endif %}</p>
 {% endif %}
+{% if student %}
+<div class="card mb-3"><div class="card-body">
+  <h2 class="h5 mb-3">My profile</h2>
+  <div class="row g-3">
+    <div class="col-sm-6 col-lg-3"><span class="profile-label">Email</span><div>{{ current_user.email or 'Not provided' }}</div></div>
+    <div class="col-sm-6 col-lg-3"><span class="profile-label">Phone</span><div>{{ student.phone or 'Not provided' }}</div></div>
+    <div class="col-sm-6 col-lg-3"><span class="profile-label">Guardian</span><div>{{ student.guardian or 'Not provided' }}</div></div>
+    <div class="col-sm-6 col-lg-3"><span class="profile-label">Batch</span><div>{{ student.batch.name if student.batch else 'Not assigned' }}</div></div>
+  </div>
+</div></div>
+{% endif %}
 <div class="card mb-3"><div class="card-body">
   <h2 class="h5">My enrolled classes</h2>
   <div class="d-flex flex-wrap gap-2">

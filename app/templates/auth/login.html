@@ -7,7 +7,7 @@
     <p class="text-muted mb-4">Use the account provided by your academy.</p>
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="form-label" for="username">Username</label>
+      <label class="form-label" for="username">Email or username</label>
       <input class="form-control mb-3" id="username" name="username" autocomplete="username" required autofocus>
       <label class="form-label" for="password">Password</label>
       <input class="form-control mb-4" id="password" type="password" name="password" autocomplete="current-password" required>
@@ -19,6 +19,7 @@
       <a class="btn btn-outline-primary flex-fill" href="{{ url_for('auth.register', role='student') }}">Student sign up</a>
       <a class="btn btn-outline-primary flex-fill" href="{{ url_for('auth.register', role='teacher') }}">Teacher sign up</a>
     </div>
+    <a class="btn btn-outline-primary w-100 mt-2" href="{{ url_for('auth.register', role='staff') }}">Staff sign up</a>
   </div>
 </div>
 {% endblock %}

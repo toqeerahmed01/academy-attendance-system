@@ -6,7 +6,7 @@ A Flask academic management portal with attendance, fee tracking, examinations, 
 
 ## Features
 
-- Admin, teacher, student, and permission-scoped staff accounts.
+- Admin, teacher, student, and permission-scoped staff accounts; new self-registered accounts require a unique email address and can sign in with email or username.
 - Academy name and logo configurable by an administrator, with academy branding across sign-in, navigation, and printable payment receipts.
 - Every signed-in role can change its own password from the **Change password** link; regular changes require the current password, while first-login/reset changes require a new password.
 - Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, late status, and absent marking when sessions close or expire.
@@ -172,9 +172,11 @@ The default local demo seed creates these accounts; each must choose a new passw
 
 Do not use these demo accounts on a public deployment. Set `SEED_DEMO_DATA=false`, `ADMIN_PASSWORD`, and optionally `ADMIN_USERNAME` before running `seed.py` online. Temporary passwords for accounts created by an administrator must contain at least 10 characters.
 
-## Student and teacher sign-up
+## Student, teacher, and staff sign-up
 
-From the sign-in page, students and teachers can create their own accounts. Students provide their academy roll number and can sign in immediately; an administrator still needs to enroll them in classes. Teacher accounts remain inactive until an administrator activates them from **Teachers** in the admin area. After activation, an administrator must assign their classes before they can start attendance sessions.
+From the sign-in page, students, teachers, and staff can create accounts with an email address. New accounts can sign in with either their email or username; the app does not currently send email verification messages. Students provide their roll number and can sign in immediately, but an administrator still needs to enroll them in classes. Teacher and staff accounts remain inactive until an administrator activates them. A staff account receives no module permissions until an administrator grants them under **Staff → Permissions**.
+
+Students can view only their own profile, classes, attendance, fees and payment status, exam results, timetable, and announcements. Their profile appears on the student dashboard; official records such as roll number and enrollments are managed by the academy.
 
 ## Admin workflow
 
@@ -227,4 +229,4 @@ An administrator can use **Download database backup** in the sidebar. The app do
 python -m pytest
 ```
 
-The tests use isolated SQLite databases for speed and cover attendance, finance review and receipts, academy branding uploads, parent data isolation, exams/results, timetable conflicts, announcements, and permission enforcement.
+The tests use isolated SQLite databases for speed and cover attendance, email login and staff approval, student profile visibility, finance review and receipts, academy branding uploads, parent data isolation, exams/results, timetable conflicts, announcements, and permission enforcement.

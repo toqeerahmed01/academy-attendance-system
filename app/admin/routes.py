@@ -476,7 +476,9 @@ def delete_item(entity, item_id):
 @bp.route("/users/<int:user_id>/security", methods=["POST"])
 @admin_required
 def user_security(user_id):
-    user = User.query.get_or_404(user_id)
+    user = db.session.get(User, user_id)
+    if user is None:
+        abort(404)
     entity = {"student": "students", "teacher": "teachers", "staff": "staff"}.get(user.role)
     return_url = url_for("admin.manage", entity=entity) if entity else url_for("admin.dashboard")
     action = request.form.get("action")

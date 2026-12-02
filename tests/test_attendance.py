@@ -11,6 +11,7 @@ from app.models import (
     ExamResult, FeeInvoice, FeePayment, PaymentChannel, Permission, Setting, Staff,
     Student, Subject, Teacher, TimetableEntry, User, UserPermission,
 )
+from app.permissions import PERMISSIONS
 from werkzeug.datastructures import FileStorage
 
 
@@ -487,16 +488,30 @@ def test_student_can_self_register_and_sign_in(client, app):
         "password": "StudentPassword123!",
         "confirm": "StudentPassword123!",
     })
+    assert response.status_code == 200
+    assert b"An email address is required." in response.data
+    with app.app_context():
+        assert User.query.filter_by(username="selfstudent").first() is None
+
+    response = client.post("/register/student", data={
+        "name": "Self Registered Student",
+        "username": "selfstudent",
+        "email": "self.student@example.com",
+        "roll_no": "SELF-100",
+        "password": "StudentPassword123!",
+        "confirm": "StudentPassword123!",
+    })
 
     assert response.status_code == 302
     with app.app_context():
         user = User.query.filter_by(username="selfstudent").one()
         assert user.role == "student"
         assert user.is_active is True
+        assert user.email == "self.student@example.com"
         assert user.student_profile.roll_no == "SELF-100"
 
     response = client.post("/login", data={
-        "username": "selfstudent",
+        "username": "SELF.STUDENT@EXAMPLE.COM",
         "password": "StudentPassword123!",
     })
     assert response.status_code == 302
@@ -508,6 +523,7 @@ def test_self_registered_teacher_requires_admin_activation(client, app):
     response = client.post("/register/teacher", data={
         "name": "Self Registered Teacher",
         "username": "selfteacher",
+        "email": "self.teacher@example.com",
         "password": "TeacherPassword123!",
         "confirm": "TeacherPassword123!",
     })
@@ -528,10 +544,118 @@ def test_self_registered_teacher_requires_admin_activation(client, app):
         assert "_user_id" not in session
 
 
+def test_staff_can_sign_up_by_email_but_needs_admin_approval_and_permissions(client, app):
+    with app.app_context():
+        admin = User(name="Admin", username="admin", role="admin")
+        admin.set_password("AdminPassword123!")
+        db.session.add(admin)
+        db.session.commit()
+
+    response = client.post("/register/staff", data={
+        "name": "New Accountant",
+        "username": "newaccountant",
+        "email": "accountant@example.com",
+        "title": "Accountant",
+        "password": "AccountantPassword123!",
+        "confirm": "AccountantPassword123!",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        staff_user = User.query.filter_by(username="newaccountant").one()
+        staff_id = staff_user.id
+        assert staff_user.role == "staff"
+        assert staff_user.email == "accountant@example.com"
+        assert staff_user.is_active is False
+        assert staff_user.staff_profile.title == "Accountant"
+        assert staff_user.permissions == []
+        db.session.add_all([
+            Permission(name=name, description=description)
+            for name, description in PERMISSIONS.items()
+        ])
+        db.session.commit()
+
+    response = client.post("/login", data={
+        "username": "accountant@example.com",
+        "password": "AccountantPassword123!",
+    })
+    assert response.status_code == 200
+    with client.session_transaction() as session:
+        assert "_user_id" not in session
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    assert client.post(f"/admin/users/{staff_id}/security", data={"action": "toggle"}).status_code == 302
+    client.post("/logout")
+    assert client.post("/login", data={
+        "username": "accountant@example.com",
+        "password": "AccountantPassword123!",
+    }).status_code == 302
+    response = client.get("/", follow_redirects=True)
+    assert b"Access is not assigned yet" in response.data
+    assert client.get("/academic/fees").status_code == 403
+    client.post("/logout")
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    assert client.post(f"/admin/staff/{staff_id}/permissions", data={
+        "permissions": ["manage_finance"],
+    }).status_code == 302
+    client.post("/logout")
+
+    response = client.post("/login", data={
+        "username": "ACCOUNTANT@EXAMPLE.COM",
+        "password": "AccountantPassword123!",
+    })
+    assert response.status_code == 302
+    response = client.get("/", follow_redirects=True)
+    assert response.status_code == 200
+    assert b"Fee management" in response.data
+    assert client.get("/admin/manage/students").status_code == 403
+
+
+def test_student_dashboard_shows_own_profile_and_school_data(client, app):
+    student_user, student, session = create_academy()
+    student_id, user_id, session_id = student.id, student_user.id, session.id
+    with app.app_context():
+        student = db.session.get(Student, student_id)
+        student_user = db.session.get(User, user_id)
+        session = db.session.get(AttendanceSession, session_id)
+        student_user.email = "student@example.com"
+        student.phone = "555-0101"
+        student.guardian = "Parent Name"
+        db.session.add(AttendanceRecord(
+            session=session, student=student, status="present", timestamp=utcnow(),
+        ))
+        other_user = User(
+            name="Other Student", username="other", email="other@example.com", role="student",
+        )
+        other_user.set_password("OtherPassword123!")
+        db.session.add(other_user)
+        db.session.flush()
+        db.session.add(Student(user=other_user, roll_no="OTHER-1"))
+        db.session.commit()
+
+    client.post("/login", data={
+        "username": "student@example.com",
+        "password": "StudentPassword123!",
+    })
+    response = client.get("/student/")
+    assert response.status_code == 200
+    assert b"student@example.com" in response.data
+    assert b"555-0101" in response.data
+    assert b"Parent Name" in response.data
+    assert b"Class A" in response.data
+    assert b"Science" in response.data
+    assert b"other@example.com" not in response.data
+    assert client.get("/academic/my-fees").status_code == 200
+    assert client.get("/academic/my-results").status_code == 200
+    assert client.get("/academic/timetable").status_code == 200
+    assert client.get("/academic/announcements").status_code == 200
+
+
 def test_self_registration_rejects_mismatched_passwords(client, app):
     response = client.post("/register/student", data={
         "name": "Mismatched Student",
         "username": "mismatch",
+        "email": "mismatch@example.com",
         "roll_no": "SELF-101",
         "password": "StudentPassword123!",
         "confirm": "DifferentPassword123!",
