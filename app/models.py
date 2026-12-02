@@ -11,6 +11,12 @@ teacher_classes = db.Table(
     db.Column("class_id", db.Integer, db.ForeignKey("academy_classes.id"), primary_key=True),
 )
 
+parent_students = db.Table(
+    "parent_students",
+    db.Column("parent_id", db.Integer, db.ForeignKey("user.id"), primary_key=True),
+    db.Column("student_id", db.Integer, db.ForeignKey("student.id"), primary_key=True),
+)
+
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -25,6 +31,7 @@ class User(UserMixin, db.Model):
     permissions = db.relationship(
         "UserPermission", back_populates="user", cascade="all, delete-orphan"
     )
+    children = db.relationship("Student", secondary=parent_students, back_populates="guardians")
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -64,6 +71,7 @@ class Student(db.Model):
     user = db.relationship("User", backref=db.backref("student_profile", uselist=False))
     batch = db.relationship("Batch", back_populates="students")
     enrollments = db.relationship("Enrollment", back_populates="student", cascade="all, delete-orphan")
+    guardians = db.relationship("User", secondary=parent_students, back_populates="children")
 
 
 class Teacher(db.Model):
@@ -167,6 +175,98 @@ class Setting(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(80), unique=True, nullable=False)
     value = db.Column(db.String(255), nullable=False)
+
+
+class PaymentChannel(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), unique=True, nullable=False)
+    instructions = db.Column(db.String(1000), nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class FeeInvoice(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    invoice_number = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("student.id"), nullable=False, index=True)
+    title = db.Column(db.String(160), nullable=False)
+    amount = db.Column(db.Numeric(10, 2), nullable=False)
+    currency = db.Column(db.String(3), nullable=False)
+    due_date = db.Column(db.Date)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    student = db.relationship("Student", backref=db.backref("fee_invoices", lazy=True))
+    payments = db.relationship("FeePayment", back_populates="invoice", cascade="all, delete-orphan")
+
+
+class FeePayment(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("fee_invoice.id"), nullable=False, index=True)
+    channel_id = db.Column(db.Integer, db.ForeignKey("payment_channel.id"), nullable=False)
+    amount = db.Column(db.Numeric(10, 2), nullable=False)
+    reference = db.Column(db.String(120), nullable=False)
+    status = db.Column(db.String(12), nullable=False, default="pending")
+    submitted_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    reviewed_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    reviewed_at = db.Column(db.DateTime)
+    invoice = db.relationship("FeeInvoice", back_populates="payments")
+    channel = db.relationship("PaymentChannel")
+    submitted_by = db.relationship("User", foreign_keys=[submitted_by_id])
+    reviewed_by = db.relationship("User", foreign_keys=[reviewed_by_id])
+
+
+class Exam(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("academy_classes.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subject.id"), nullable=False)
+    title = db.Column(db.String(160), nullable=False)
+    exam_date = db.Column(db.Date, nullable=False)
+    total_marks = db.Column(db.Numeric(8, 2), nullable=False)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    academy_class = db.relationship("AcademyClass")
+    subject = db.relationship("Subject")
+    created_by = db.relationship("User")
+    results = db.relationship("ExamResult", back_populates="exam", cascade="all, delete-orphan")
+
+
+class ExamResult(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    exam_id = db.Column(db.Integer, db.ForeignKey("exam.id"), nullable=False)
+    student_id = db.Column(db.Integer, db.ForeignKey("student.id"), nullable=False)
+    marks_obtained = db.Column(db.Numeric(8, 2), nullable=False)
+    remarks = db.Column(db.String(500))
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+    __table_args__ = (db.UniqueConstraint("exam_id", "student_id"),)
+    exam = db.relationship("Exam", back_populates="results")
+    student = db.relationship("Student")
+    updated_by = db.relationship("User")
+
+
+class TimetableEntry(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("academy_classes.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subject.id"), nullable=False)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("teacher.id"), nullable=False)
+    weekday = db.Column(db.Integer, nullable=False)
+    start_time = db.Column(db.Time, nullable=False)
+    end_time = db.Column(db.Time, nullable=False)
+    room = db.Column(db.String(80))
+    academy_class = db.relationship("AcademyClass")
+    subject = db.relationship("Subject")
+    teacher = db.relationship("Teacher")
+
+
+class Announcement(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(160), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    audience = db.Column(db.String(12), nullable=False, default="all")
+    is_published = db.Column(db.Boolean, nullable=False, default=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    created_by = db.relationship("User")
 
 
 def log_action(user, action, details=""):

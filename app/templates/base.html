@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Academy Attendance{% endblock %}</title>
+  <title>{% block title %}{{ config.ACADEMY_NAME }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
@@ -11,7 +11,7 @@
 {% if current_user.is_authenticated %}
 <nav class="navbar navbar-dark bg-primary">
   <div class="container-fluid">
-    <a class="navbar-brand fw-semibold" href="{{ url_for('auth.home') }}">Academy Attendance</a>
+    <a class="navbar-brand fw-semibold" href="{{ url_for('auth.home') }}">{{ config.ACADEMY_NAME }}</a>
     <span class="navbar-text text-white">{{ current_user.name }}</span>
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -37,6 +37,16 @@
             <a href="{{ url_for('admin.manage', entity=entity) }}">{{ label }}</a>
           {% endif %}
         {% endfor %}
+        {% for endpoint, permission, label in [
+          ('academic.fees','manage_finance','Fees and payments'),
+          ('academic.exams','manage_exams','Exams and results'),
+          ('academic.timetable','manage_timetable','Timetable'),
+          ('academic.parents','manage_parents','Parent accounts'),
+          ('academic.announcements','manage_announcements','Announcements')] %}
+          {% if current_user.role == 'admin' or current_user.has_permission(permission) %}
+            <a href="{{ url_for(endpoint) }}">{{ label }}</a>
+          {% endif %}
+        {% endfor %}
         {% if current_user.role == 'admin' %}
           <a href="{{ url_for('admin.audit') }}">Audit log</a>
           <a href="{{ url_for('admin.backup') }}">Download database backup</a>
@@ -45,9 +55,22 @@
       {% elif current_user.role == 'teacher' %}
         <a href="{{ url_for('teacher.dashboard') }}">My classes</a>
         <a href="{{ url_for('teacher.history') }}">Session history</a>
+        <a href="{{ url_for('academic.exams') }}">Exams and results</a>
+        <a href="{{ url_for('academic.timetable') }}">Timetable</a>
+        <a href="{{ url_for('academic.announcements') }}">Announcements</a>
+      {% elif current_user.role == 'parent' %}
+        <a href="{{ url_for('academic.parent_portal') }}">Family portal</a>
+        <a href="{{ url_for('academic.my_fees') }}">Fees and payments</a>
+        <a href="{{ url_for('academic.my_results') }}">Exam results</a>
+        <a href="{{ url_for('academic.timetable') }}">Timetable</a>
+        <a href="{{ url_for('academic.announcements') }}">Announcements</a>
       {% else %}
         <a href="{{ url_for('student.dashboard') }}">My attendance</a>
         <a href="{{ url_for('student.history') }}">Attendance history</a>
+        <a href="{{ url_for('academic.my_fees') }}">Fees and payments</a>
+        <a href="{{ url_for('academic.my_results') }}">Exam results</a>
+        <a href="{{ url_for('academic.timetable') }}">Timetable</a>
+        <a href="{{ url_for('academic.announcements') }}">Announcements</a>
       {% endif %}
       <a href="{{ url_for('auth.change_password') }}">Change password</a>
     </aside>

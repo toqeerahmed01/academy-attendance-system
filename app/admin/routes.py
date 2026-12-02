@@ -16,20 +16,14 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app import db, utcnow
 from app.models import (
-    AcademyClass, AttendanceRecord, AttendanceSession, AuditLog, Batch, Enrollment,
-    Permission, Staff, Student, Subject, Teacher, User, UserPermission, log_action,
+    AcademyClass, Announcement, AttendanceRecord, AttendanceSession, AuditLog, Batch,
+    Enrollment, Exam, FeeInvoice, Permission, Staff, Student, Subject, Teacher, User,
+    UserPermission, log_action,
 )
+from app.permissions import PERMISSIONS
 from app.security import admin_required, permission_required
 from app.admin import bp
 
-PERMISSIONS = {
-    "manage_students": "Create and maintain student accounts and records",
-    "manage_teachers": "Create and maintain teacher accounts and assignments",
-    "manage_staff": "Manage staff accounts and their permissions",
-    "manage_classes": "Manage classes, subjects, batches, and enrollments",
-    "view_reports": "View and export attendance reports",
-    "edit_attendance": "Override attendance records with a reason",
-}
 BACKUP_FORMAT = "academy-attendance-backup"
 
 SCHEMAS = {
@@ -127,14 +121,14 @@ def _restore_mysql_backup(file_storage):
         payload.get("format") != BACKUP_FORMAT
         or payload.get("version") != 1
         or not isinstance(tables, dict)
-        or set(tables) != expected_tables
+        or not set(tables).issubset(expected_tables)
         or not {"user", "attendance_session", "attendance_record"}.issubset(tables)
     ):
         raise ValueError("The uploaded file is not a compatible attendance database backup.")
 
     decoded_rows = {}
     for table in db.metadata.sorted_tables:
-        rows = tables[table.name]
+        rows = tables.get(table.name, [])
         if not isinstance(rows, list):
             raise ValueError(f"Invalid rows for table {table.name}.")
         columns = {column.name: column for column in table.columns}
@@ -171,8 +165,17 @@ def dashboard():
     ).all()
     attended = sum(record.status in ("present", "late") for record in records)
     percentage = round(attended * 100 / len(records), 1) if records else 0
+    can_manage_finance = current_user.role == "admin" or current_user.has_permission("manage_finance")
+    can_manage_exams = current_user.role == "admin" or current_user.has_permission("manage_exams")
+    can_manage_parents = current_user.role == "admin" or current_user.has_permission("manage_parents")
     return render_template("admin/dashboard.html", students=students, teachers=teachers,
-                           classes=classes, percentage=percentage)
+                           classes=classes, percentage=percentage,
+                           invoice_count=FeeInvoice.query.count() if can_manage_finance else None,
+                           exam_count=Exam.query.count() if can_manage_exams else None,
+                           parent_count=User.query.filter_by(role="parent").count() if can_manage_parents else None,
+                           announcement_count=Announcement.query.count()
+                           if current_user.role == "admin" or current_user.has_permission("manage_announcements")
+                           else None)
 
 
 @bp.route("/manage/<entity>", methods=["GET", "POST"])

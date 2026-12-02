@@ -7,6 +7,7 @@ from app.models import (
     AcademyClass, Batch, Enrollment, Permission, Staff, Student, Subject,
     Teacher, User, UserPermission,
 )
+from app.permissions import PERMISSIONS
 
 
 def get_or_create_user(username, name, role, password, email=None):
@@ -23,22 +24,23 @@ def seed():
     app = create_app()
     with app.app_context():
         db.create_all()
-        permissions = {
-            "manage_students": "Create and maintain student accounts and records",
-            "manage_teachers": "Create and maintain teacher accounts and assignments",
-            "manage_staff": "Manage staff accounts and their permissions",
-            "manage_classes": "Manage classes, subjects, batches, and enrollments",
-            "view_reports": "View and export attendance reports",
-            "edit_attendance": "Override attendance records with a reason",
-        }
-        for name, description in permissions.items():
+        for name, description in PERMISSIONS.items():
             if not Permission.query.filter_by(name=name).first():
                 db.session.add(Permission(name=name, description=description))
 
+        include_demo_data = os.environ.get("SEED_DEMO_DATA", "true").lower() == "true"
+        admin_password = os.environ.get("ADMIN_PASSWORD")
+        if not include_demo_data and not admin_password:
+            raise SystemExit("Set ADMIN_PASSWORD before creating the first production administrator.")
         admin = get_or_create_user(
             os.environ.get("ADMIN_USERNAME", "admin"), "Academy Administrator", "admin",
-            os.environ.get("ADMIN_PASSWORD", "ChangeMe123!"),
+            admin_password or "ChangeMe123!",
         )
+        if not include_demo_data:
+            db.session.commit()
+            print("Production administrator and permissions initialized. No demo accounts were created.")
+            return
+
         batch = Batch.query.filter_by(name="Morning Batch").first()
         if not batch:
             batch = Batch(name="Morning Batch", time_label="08:00–12:00")

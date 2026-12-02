@@ -1,8 +1,8 @@
-# LAN Academy Attendance System
+# Academy Management System
 
 **Created by Toqeer Ahmed**
 
-A Flask and XAMPP MySQL/MariaDB attendance portal designed to run on one academy computer and be used from phones and computers on the same local network. Flask is used instead of FastAPI because its integrated sessions, Jinja templates, CSRF support, ORM, and migrations keep this server-rendered LAN application straightforward to operate offline.
+A Flask academic management portal with attendance, fee tracking, examinations, timetables, parent access, and announcements. It can run on a local academy network or be deployed manually to a container-capable hosting provider.
 
 ## Features
 
@@ -10,16 +10,18 @@ A Flask and XAMPP MySQL/MariaDB attendance portal designed to run on one academy
 - Every signed-in role can change its own password from the **Change password** link; regular changes require the current password, while first-login/reset changes require a new password.
 - Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, late status, and absent marking when sessions close or expire.
 - Attendance reports with date/class/student filters, CSV/PDF exports, attendance overrides with reasons, and audit history.
+- Fee invoices, payment channels configurable by an administrator, payment-reference submissions, and staff verification.
+- Exam scheduling, teacher-entered results, class timetables with conflict checks, parent accounts linked to selected students, and audience-targeted announcements.
 - XAMPP database backup download and restore, password reset and account activation controls.
 - CSRF-protected forms, hashed passwords, forced password changes for seeded accounts, rate-limited invalid attendance-code attempts, and role/permission checks.
 - Responsive interface assets are stored locally under `app/static/`; the app makes no runtime CDN requests.
+- Docker deployment files and a database health endpoint for providers that support containers.
 
 ## Requirements
 
 - Python 3.11 or newer.
-- XAMPP with its MySQL/MariaDB service running on the server computer.
-- Windows computer that can remain on and connected to the academy LAN.
-- Devices must be on the same LAN; internet access is not needed after setup.
+- For a local Windows installation: XAMPP with MySQL/MariaDB and a computer connected to the academy LAN.
+- For online deployment: Docker on a host that supports containers, a MySQL-compatible database, a domain name, and HTTPS.
 
 ## Simple daily start (after setup)
 
@@ -72,18 +74,23 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-## Initialize and seed the database
+## Initialize or update the database
 
-With XAMPP MySQL running and `academy_attendance` already created, initialize Flask-Migrate once and apply the initial schema:
+With the database running and `DATABASE_URL` configured, create any missing tables and permission records:
 
 ```bat
-flask --app run db init
-flask --app run db migrate -m "Initial schema"
-flask --app run db upgrade
+python upgrade_schema.py
+```
+
+This update is additive: it creates missing tables and does not delete existing records. Run it after pulling a version that adds tables, then restart the app. It does not alter existing columns.
+
+For a local demo installation, create the sample accounts and records:
+
+```bat
 python seed.py
 ```
 
-`seed.py` creates any missing tables and sample records. For future schema changes, use `flask --app run db migrate -m "Describe change"` followed by `flask --app run db upgrade`. Do not run `db init` a second time if the `migrations` folder already exists.
+For online hosting, use `SEED_DEMO_DATA=false` and set a private `ADMIN_PASSWORD` before running `seed.py`; this creates only the first administrator and permissions, not public demo accounts.
 
 ## Secret key and start
 
@@ -151,9 +158,9 @@ Avoid enabling this rule for public networks. Remove it when no longer needed:
 netsh advfirewall firewall delete rule name="Academy Attendance Flask"
 ```
 
-## First login and sample accounts
+## Local demo accounts
 
-The seed creates these accounts; each is forced to choose a new password on first login:
+The default local demo seed creates these accounts; each must choose a new password on first login:
 
 | Role | Username | Initial password |
 |---|---|---|
@@ -162,7 +169,7 @@ The seed creates these accounts; each is forced to choose a new password on firs
 | Student | `student` | `Student12345!` |
 | Staff | `staff` | `Staff12345!` |
 
-Change the initial admin password immediately. For a different initial admin password, set `ADMIN_PASSWORD` and optionally `ADMIN_USERNAME` before running `seed.py`. Temporary passwords for accounts created by an admin must contain at least 10 characters.
+Do not use these demo accounts on a public deployment. Set `SEED_DEMO_DATA=false`, `ADMIN_PASSWORD`, and optionally `ADMIN_USERNAME` before running `seed.py` online. Temporary passwords for accounts created by an administrator must contain at least 10 characters.
 
 ## Student and teacher sign-up
 
@@ -170,7 +177,38 @@ From the sign-in page, students and teachers can create their own accounts. Stud
 
 ## Admin workflow
 
-Create classes, subjects, and batches; create student and teacher accounts; then create enrollments linking each student to a class and subject. Assign classes to teachers with comma-separated class IDs in the teacher form. A staff account receives no access until an administrator grants its permissions. Teachers can only start sessions for their assigned classes and subjects with enrollments.
+Create classes, subjects, and batches; create student and teacher accounts; then create enrollments linking each student to a class and subject. Assign classes to teachers with comma-separated class IDs in the teacher form. Use **Fees and payments** to issue student invoices, add payment channels for local bank transfers or wallets, and review submitted transaction references. This release records and verifies payments manually; it does not charge cards or connect to a payment processor automatically.
+
+Schedule exams and enter marks for enrolled students under **Exams and results**. Add class periods under **Timetable**; overlapping periods for a class or teacher are rejected. Create parent accounts under **Parent accounts** and link only their children. Announcements can target all users or a selected role. A staff account receives no access to a module until an administrator grants its permission.
+
+## Optional online hosting with Docker
+
+The repository includes Docker files for container-capable hosts. No cloud account or resource is created automatically; the owner chooses and operates the hosting provider.
+
+1. Install Docker Desktop (Windows) or Docker Engine (Linux) on the host.
+2. In the project folder, copy `.env.example` to `.env` and open `.env` in a text editor.
+3. Replace every `replace_...` value with private random values. Keep `MYSQL_PASSWORD` and the password inside `DATABASE_URL` identical. Keep `.env` private; it is excluded from Git.
+4. For a local container test, leave `SESSION_COOKIE_SECURE=false` and `TRUST_PROXY=false`. For public HTTPS hosting, set `SESSION_COOKIE_SECURE=true`; set `TRUST_PROXY=true` only when the host places exactly one trusted reverse proxy in front of this app.
+5. From PowerShell or a terminal in the project folder, start the services:
+
+   ```sh
+   docker compose up --build -d
+   ```
+
+6. Create the first administrator once:
+
+   ```sh
+   docker compose exec app python seed.py
+   ```
+
+   With `SEED_DEMO_DATA=false`, this creates no sample teacher/student accounts. The admin username and password come from the private `.env` values.
+7. Check `http://localhost:8080/health` locally, or configure the hosting provider's HTTPS domain to forward to the container port. The database is on a private container network and is not published to the internet.
+
+For a different provider, use its container deployment interface with the same Dockerfile and set `DATABASE_URL`, `SECRET_KEY`, `ACADEMY_NAME`, and the appropriate HTTPS/proxy settings. Use a managed MySQL database or another tested MySQL-compatible service, enable automated encrypted backups, and do not expose the database port publicly. The included Compose file is a self-managed example, not a substitute for provider-specific firewall, backup, TLS, and monitoring configuration.
+
+### Payment processor note
+
+Academy administrators can add country-specific payment channel names and instructions in the app without changing code; families submit a transaction reference and staff verify it. Automatic checkout/webhook integrations (for example, Stripe, PayPal, or a country-specific wallet) are not included yet. A provider must be selected and integrated before the app can automatically charge or verify online transactions.
 
 ## Backup
 
@@ -182,4 +220,4 @@ An administrator can use **Download database backup** in the sidebar. The app do
 python -m pytest
 ```
 
-The tests use isolated SQLite databases for speed and cover secure code shape, expiry, duplicate submissions, automatic absence marking, rate limiting, and permission enforcement.
+The tests use isolated SQLite databases for speed and cover attendance, finance review, parent data isolation, exams/results, timetable conflicts, announcements, and permission enforcement.

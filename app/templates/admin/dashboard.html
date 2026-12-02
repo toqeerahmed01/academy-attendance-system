@@ -1,12 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Admin dashboard{% endblock %}
 {% block content %}
-<h1 class="h3 mb-4">Academy overview</h1>
+<h1 class="h3 mb-4">{{ config.ACADEMY_NAME }} · Overview</h1>
 <div class="row g-3">
   {% for title, value in [('Students', students), ('Teachers', teachers), ('Classes', classes), ("Today's attendance", percentage|string + '%')] %}
   <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body">
     <div class="text-muted">{{ title }}</div><div class="display-6 fw-semibold">{{ value }}</div>
   </div></div></div>
+  {% endfor %}
+  {% for title, value in [('Invoices', invoice_count), ('Exams', exam_count), ('Parent accounts', parent_count), ('Announcements', announcement_count)] %}
+    {% if value is not none %}
+    <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body">
+      <div class="text-muted">{{ title }}</div><div class="display-6 fw-semibold">{{ value }}</div>
+    </div></div></div>
+    {% endif %}
   {% endfor %}
 </div>
 <div class="card mt-4"><div class="card-body">
@@ -15,6 +22,9 @@
     <a class="btn btn-primary" href="{{ url_for('admin.manage', entity='students') }}">Manage students</a>
     <a class="btn btn-outline-primary" href="{{ url_for('admin.manage', entity='teachers') }}">Manage teachers</a>
     <a class="btn btn-outline-primary" href="{{ url_for('admin.reports') }}">Open reports</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('academic.fees') }}">Manage fees</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('academic.exams') }}">Exams and results</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('academic.timetable') }}">Timetable</a>
   </div>
 </div></div>
 {% endblock %}

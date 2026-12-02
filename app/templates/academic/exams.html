@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Examinations{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Examinations</h1>
+{% if can_manage %}
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5">Schedule an exam</h2>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4"><label class="form-label" for="title">Exam name</label><input class="form-control" id="title" name="title" maxlength="160" required></div>
+    <div class="col-md-3"><label class="form-label" for="class_id">Class</label><select class="form-select" id="class_id" name="class_id" required>
+      {% for item in classes %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+    </select></div>
+    <div class="col-md-3"><label class="form-label" for="subject_id">Subject</label><select class="form-select" id="subject_id" name="subject_id" required>
+      {% for item in subjects %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+    </select></div>
+    <div class="col-md-2"><label class="form-label" for="exam_date">Date</label><input class="form-control" id="exam_date" name="exam_date" type="date" required></div>
+    <div class="col-md-3"><label class="form-label" for="total_marks">Total marks</label><input class="form-control" id="total_marks" name="total_marks" type="number" min="0.01" step="0.01" required></div>
+    <div class="col-12"><button class="btn btn-primary">Schedule exam</button></div>
+  </form>
+</div></div>
+{% endif %}
+<div class="table-responsive card"><table class="table table-hover mb-0">
+  <thead><tr><th>Date</th><th>Exam</th><th>Class</th><th>Subject</th><th>Total</th><th>Results</th></tr></thead>
+  <tbody>{% for exam in exams %}<tr>
+    <td>{{ exam.exam_date }}</td><td>{{ exam.title }}</td><td>{{ exam.academy_class.name }}</td>
+    <td>{{ exam.subject.name }}</td><td>{{ exam.total_marks }}</td>
+    <td>{% if current_user.role in ('admin','staff','teacher') %}
+      <a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.exam_results', exam_id=exam.id) }}">Enter / view results</a>
+    {% elif current_user.role == 'parent' %}
+      <a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.my_results') }}">Family results</a>
+    {% else %}{{ exam.results|selectattr('student_id','equalto',current_user.student_profile.id)|list|length }} result{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="6" class="text-center text-muted py-4">No examinations scheduled.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

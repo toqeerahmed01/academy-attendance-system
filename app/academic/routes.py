@@ -1,0 +1,585 @@
+"""Finance, examinations, timetables, parent access, and announcements."""
+
+from datetime import date, time
+from decimal import Decimal, InvalidOperation
+from uuid import uuid4
+
+from flask import abort, flash, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
+
+from app import db, utcnow
+from app.academic import bp
+from app.models import (
+    AcademyClass, Announcement, AttendanceRecord, Enrollment, Exam, ExamResult,
+    FeeInvoice, FeePayment, PaymentChannel, Student, Subject, Teacher,
+    TimetableEntry, User, log_action,
+)
+from app.security import parent_required, permission_required
+
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+ANNOUNCEMENT_AUDIENCES = ("all", "student", "teacher", "parent", "staff")
+
+
+def _decimal_value(raw, label):
+    try:
+        raw_value = Decimal(raw)
+        value = raw_value.quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError):
+        raise ValueError(f"Enter a valid {label}.") from None
+    if not raw_value.is_finite():
+        raise ValueError(f"Enter a valid {label}.")
+    if value != raw_value:
+        raise ValueError(f"{label.capitalize()} can have at most two decimal places.")
+    return value
+
+
+def _amount(raw, label):
+    value = _decimal_value(raw, label)
+    if not value.is_finite() or value <= 0 or value >= Decimal("100000000"):
+        raise ValueError(f"{label.capitalize()} must be greater than zero.")
+    return value
+
+
+def _invoice_totals(invoice):
+    paid = sum(
+        (payment.amount for payment in invoice.payments if payment.status == "paid"),
+        Decimal("0.00"),
+    )
+    pending = sum(
+        (payment.amount for payment in invoice.payments if payment.status == "pending"),
+        Decimal("0.00"),
+    )
+    return paid, pending, max(invoice.amount - paid - pending, Decimal("0.00"))
+
+
+def _invoice_status(invoice):
+    paid, pending, _outstanding = _invoice_totals(invoice)
+    if paid >= invoice.amount:
+        return "Paid"
+    if pending:
+        return "Payment review"
+    if invoice.due_date and invoice.due_date < utcnow().date():
+        return "Overdue"
+    return "Part-paid" if paid else "Unpaid"
+
+
+def _student_for_user(user):
+    return Student.query.filter_by(user_id=user.id).first()
+
+
+def _can_manage(permission):
+    return current_user.role == "admin" or (
+        current_user.role == "staff" and current_user.has_permission(permission)
+    )
+
+
+def _teacher_can_access_class(teacher, class_id):
+    return teacher is not None and any(item.id == class_id for item in teacher.classes)
+
+
+def _student_ids_for_user(user):
+    if user.role == "student":
+        student = _student_for_user(user)
+        return [student.id] if student else []
+    if user.role == "parent":
+        return [student.id for student in user.children]
+    return []
+
+
+@bp.route("/fees", methods=["GET", "POST"])
+@permission_required("manage_finance")
+def fees():
+    if request.method == "POST":
+        try:
+            student_id = request.form.get("student_id", type=int)
+            student = db.session.get(Student, student_id) if student_id else None
+            title = request.form.get("title", "").strip()
+            currency = request.form.get("currency", "").strip().upper()
+            due_date_raw = request.form.get("due_date", "").strip()
+            amount = _amount(request.form.get("amount", ""), "invoice amount")
+            if not student:
+                raise ValueError("Choose a valid student.")
+            if not title or len(title) > 160:
+                raise ValueError("Enter an invoice title of at most 160 characters.")
+            if len(currency) != 3 or not currency.isascii() or not currency.isalpha():
+                raise ValueError("Enter a three-letter currency code, such as USD.")
+            due_date = date.fromisoformat(due_date_raw) if due_date_raw else None
+            invoice = FeeInvoice(
+                invoice_number=f"INV-{uuid4().hex[:12].upper()}",
+                student=student,
+                title=title,
+                amount=amount,
+                currency=currency,
+                due_date=due_date,
+            )
+            db.session.add(invoice)
+            log_action(current_user, "created fee invoice", f"student={student.id}, amount={amount} {currency}")
+            db.session.commit()
+            flash(f"Invoice {invoice.invoice_number} created.", "success")
+            return redirect(url_for("academic.fees"))
+        except (ValueError, InvalidOperation) as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+        except IntegrityError:
+            db.session.rollback()
+            flash("The invoice could not be saved because a record conflicts.", "danger")
+
+    invoices = FeeInvoice.query.order_by(FeeInvoice.created_at.desc()).limit(200).all()
+    students = Student.query.join(User).order_by(User.name).all()
+    payments = FeePayment.query.filter_by(status="pending").order_by(FeePayment.created_at).all()
+    return render_template(
+        "academic/fees.html", invoices=invoices, students=students, payments=payments,
+        invoice_status=_invoice_status,
+    )
+
+
+@bp.route("/payment-channels", methods=["GET", "POST"])
+@permission_required("manage_finance")
+def payment_channels():
+    if request.method == "POST":
+        action = request.form.get("action", "create")
+        channel_id = request.form.get("channel_id", type=int)
+        channel = db.session.get(PaymentChannel, channel_id) if action == "toggle" and channel_id else None
+        if action == "toggle":
+            if not channel:
+                abort(404)
+            channel.is_active = not channel.is_active
+            log_action(current_user, "changed payment channel state", f"channel={channel.id}, active={channel.is_active}")
+            db.session.commit()
+            flash("Payment channel updated.", "success")
+            return redirect(url_for("academic.payment_channels"))
+
+        name = request.form.get("name", "").strip()
+        instructions = request.form.get("instructions", "").strip()
+        if not name or len(name) > 80 or not instructions or len(instructions) > 1000:
+            flash("Enter a channel name and payment instructions (up to 1,000 characters).", "danger")
+        else:
+            db.session.add(PaymentChannel(name=name, instructions=instructions))
+            log_action(current_user, "created payment channel", name)
+            try:
+                db.session.commit()
+                flash("Payment channel added.", "success")
+                return redirect(url_for("academic.payment_channels"))
+            except IntegrityError:
+                db.session.rollback()
+                flash("A payment channel with that name already exists.", "danger")
+    channels = PaymentChannel.query.order_by(PaymentChannel.name).all()
+    edit_channel_id = request.args.get("edit", type=int)
+    edit_channel = db.session.get(PaymentChannel, edit_channel_id) if edit_channel_id else None
+    return render_template(
+        "academic/payment_channels.html", channels=channels, edit_channel=edit_channel,
+    )
+
+
+@bp.post("/payment-channels/<int:channel_id>/update")
+@permission_required("manage_finance")
+def update_payment_channel(channel_id):
+    channel = db.session.get(PaymentChannel, channel_id)
+    if channel is None:
+        abort(404)
+    name = request.form.get("name", "").strip()
+    instructions = request.form.get("instructions", "").strip()
+    if not name or len(name) > 80 or not instructions or len(instructions) > 1000:
+        flash("Enter a channel name and payment instructions (up to 1,000 characters).", "danger")
+        return redirect(url_for("academic.payment_channels", edit=channel.id))
+    channel.name = name
+    channel.instructions = instructions
+    log_action(current_user, "updated payment channel", f"channel={channel.id}")
+    try:
+        db.session.commit()
+        flash("Payment channel updated.", "success")
+    except IntegrityError:
+        db.session.rollback()
+        flash("A payment channel with that name already exists.", "danger")
+        return redirect(url_for("academic.payment_channels", edit=channel.id))
+    return redirect(url_for("academic.payment_channels"))
+
+
+@bp.get("/my-fees")
+@login_required
+def my_fees():
+    student_ids = _student_ids_for_user(current_user)
+    if current_user.role not in ("student", "parent"):
+        abort(403)
+    invoices = FeeInvoice.query.filter(FeeInvoice.student_id.in_(student_ids)).order_by(
+        FeeInvoice.due_date, FeeInvoice.created_at.desc()
+    ).all() if student_ids else []
+    channels = PaymentChannel.query.filter_by(is_active=True).order_by(PaymentChannel.name).all()
+    return render_template(
+        "academic/my_fees.html", invoices=invoices, channels=channels,
+        invoice_status=_invoice_status,
+    )
+
+
+@bp.post("/invoices/<int:invoice_id>/payments")
+@login_required
+def submit_payment(invoice_id):
+    invoice = db.session.get(FeeInvoice, invoice_id)
+    if invoice is None:
+        abort(404)
+    student_ids = _student_ids_for_user(current_user)
+    if current_user.role not in ("student", "parent") or invoice.student_id not in student_ids:
+        abort(403)
+    channel_id = request.form.get("channel_id", type=int)
+    channel = db.session.get(PaymentChannel, channel_id) if channel_id else None
+    reference = request.form.get("reference", "").strip()
+    try:
+        amount = _amount(request.form.get("amount", ""), "payment amount")
+        if not channel or not channel.is_active:
+            raise ValueError("Choose an active payment channel.")
+        if not reference or len(reference) > 120:
+            raise ValueError("Enter a payment reference of at most 120 characters.")
+        invoice = FeeInvoice.query.filter_by(id=invoice_id).with_for_update().first_or_404()
+        _paid, _pending, outstanding = _invoice_totals(invoice)
+        if amount > outstanding:
+            raise ValueError("The submitted payment exceeds the remaining invoice balance.")
+        payment = FeePayment(
+            invoice=invoice, channel=channel, amount=amount, reference=reference,
+            submitted_by=current_user,
+        )
+        db.session.add(payment)
+        log_action(current_user, "submitted fee payment", f"invoice={invoice.id}, amount={amount}")
+        db.session.commit()
+        flash("Payment submitted for academy verification.", "success")
+    except ValueError as error:
+        db.session.rollback()
+        flash(str(error), "danger")
+    return redirect(url_for("academic.my_fees"))
+
+
+@bp.post("/payments/<int:payment_id>/review")
+@permission_required("manage_finance")
+def review_payment(payment_id):
+    payment = db.session.get(FeePayment, payment_id)
+    if payment is None:
+        abort(404)
+    action = request.form.get("action")
+    if payment.status != "pending" or action not in ("approve", "reject"):
+        abort(400)
+    if action == "approve":
+        invoice = FeeInvoice.query.filter_by(id=payment.invoice_id).with_for_update().first_or_404()
+        paid = sum(
+            (entry.amount for entry in invoice.payments if entry.status == "paid"),
+            Decimal("0.00"),
+        )
+        if paid + payment.amount > invoice.amount:
+            flash("This payment would overpay the invoice; reject it and contact the student.", "danger")
+            return redirect(url_for("academic.fees"))
+        payment.status = "paid"
+    else:
+        payment.status = "rejected"
+    payment.reviewed_by = current_user
+    payment.reviewed_at = utcnow()
+    log_action(current_user, f"{action} fee payment", f"payment={payment.id}")
+    db.session.commit()
+    flash("Payment review saved.", "success")
+    return redirect(url_for("academic.fees"))
+
+
+@bp.route("/exams", methods=["GET", "POST"])
+@login_required
+def exams():
+    can_manage = _can_manage("manage_exams")
+    if request.method == "POST":
+        if not can_manage:
+            abort(403)
+        try:
+            academy_class = db.session.get(AcademyClass, request.form.get("class_id", type=int))
+            subject = db.session.get(Subject, request.form.get("subject_id", type=int))
+            title = request.form.get("title", "").strip()
+            exam_date = date.fromisoformat(request.form.get("exam_date", ""))
+            total_marks = _amount(request.form.get("total_marks", ""), "total marks")
+            if not academy_class or not subject:
+                raise ValueError("Choose a valid class and subject.")
+            if not Enrollment.query.filter_by(class_id=academy_class.id, subject_id=subject.id).first():
+                raise ValueError("The selected class has no enrollment for this subject.")
+            if not title or len(title) > 160:
+                raise ValueError("Enter an exam title of at most 160 characters.")
+            exam = Exam(
+                academy_class=academy_class, subject=subject, title=title,
+                exam_date=exam_date, total_marks=total_marks, created_by=current_user,
+            )
+            db.session.add(exam)
+            log_action(current_user, "created exam", title)
+            db.session.commit()
+            flash("Exam scheduled.", "success")
+            return redirect(url_for("academic.exams"))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+
+    query = Exam.query
+    if current_user.role == "teacher":
+        teacher = Teacher.query.filter_by(user_id=current_user.id).first()
+        class_ids = [item.id for item in teacher.classes] if teacher else []
+        query = query.filter(Exam.class_id.in_(class_ids))
+    elif current_user.role == "student":
+        student = _student_for_user(current_user)
+        enrolled = [(item.class_id, item.subject_id) for item in student.enrollments] if student else []
+        query = query.filter(or_(*[
+            (Exam.class_id == class_id) & (Exam.subject_id == subject_id)
+            for class_id, subject_id in enrolled
+        ])) if enrolled else query.filter(Exam.id == -1)
+    elif current_user.role == "parent":
+        enrolled = {
+            (item.class_id, item.subject_id)
+            for child in current_user.children for item in child.enrollments
+        }
+        query = query.filter(or_(*[
+            (Exam.class_id == class_id) & (Exam.subject_id == subject_id)
+            for class_id, subject_id in enrolled
+        ])) if enrolled else query.filter(Exam.id == -1)
+    elif current_user.role == "staff" and not can_manage:
+        abort(403)
+    elif current_user.role not in ("admin", "staff"):
+        abort(403)
+    items = query.order_by(Exam.exam_date.desc()).all()
+    return render_template(
+        "academic/exams.html", exams=items, can_manage=can_manage,
+        classes=AcademyClass.query.order_by(AcademyClass.name).all(),
+        subjects=Subject.query.order_by(Subject.name).all(),
+    )
+
+
+@bp.route("/exams/<int:exam_id>/results", methods=["GET", "POST"])
+@login_required
+def exam_results(exam_id):
+    exam = db.session.get(Exam, exam_id)
+    if exam is None:
+        abort(404)
+    teacher = Teacher.query.filter_by(user_id=current_user.id).first() if current_user.role == "teacher" else None
+    can_manage = _can_manage("manage_exams") or (
+        current_user.role == "teacher" and _teacher_can_access_class(teacher, exam.class_id)
+    )
+    if not can_manage:
+        abort(403)
+    enrollments = Enrollment.query.filter_by(
+        class_id=exam.class_id, subject_id=exam.subject_id
+    ).all()
+    students = sorted((item.student for item in enrollments), key=lambda student: student.user.name.lower())
+    if request.method == "POST":
+        try:
+            for student in students:
+                raw_marks = request.form.get(f"marks_{student.id}", "").strip()
+                if not raw_marks:
+                    continue
+                marks = _decimal_value(raw_marks, f"mark for {student.user.name}")
+                if marks < 0 or marks > exam.total_marks:
+                    raise ValueError(f"Marks must be between 0 and {exam.total_marks} for {student.user.name}.")
+            for student in students:
+                raw_marks = request.form.get(f"marks_{student.id}", "").strip()
+                if not raw_marks:
+                    continue
+                result = ExamResult.query.filter_by(exam_id=exam.id, student_id=student.id).first()
+                if result is None:
+                    result = ExamResult(
+                        exam=exam, student=student, updated_by=current_user,
+                        marks_obtained=_decimal_value(raw_marks, f"mark for {student.user.name}"),
+                    )
+                    db.session.add(result)
+                else:
+                    result.marks_obtained = _decimal_value(raw_marks, f"mark for {student.user.name}")
+                    result.updated_by = current_user
+                result.remarks = request.form.get(f"remarks_{student.id}", "").strip()[:500] or None
+            log_action(current_user, "updated exam results", f"exam={exam.id}")
+            db.session.commit()
+            flash("Exam results saved.", "success")
+            return redirect(url_for("academic.exam_results", exam_id=exam.id))
+        except (InvalidOperation, ValueError) as error:
+            db.session.rollback()
+            flash(str(error) or "Enter valid marks.", "danger")
+    results = {result.student_id: result for result in exam.results}
+    return render_template("academic/exam_results.html", exam=exam, students=students, results=results)
+
+
+@bp.get("/my-results")
+@login_required
+def my_results():
+    student_ids = _student_ids_for_user(current_user)
+    if current_user.role not in ("student", "parent"):
+        abort(403)
+    results = ExamResult.query.filter(ExamResult.student_id.in_(student_ids)).order_by(
+        ExamResult.updated_at.desc()
+    ).all() if student_ids else []
+    return render_template("academic/my_results.html", results=results)
+
+
+@bp.route("/timetable", methods=["GET", "POST"])
+@login_required
+def timetable():
+    can_manage = _can_manage("manage_timetable")
+    if request.method == "POST":
+        if not can_manage:
+            abort(403)
+        try:
+            class_id = request.form.get("class_id", type=int)
+            subject_id = request.form.get("subject_id", type=int)
+            teacher_id = request.form.get("teacher_id", type=int)
+            weekday = request.form.get("weekday", type=int)
+            start_time = time.fromisoformat(request.form.get("start_time", ""))
+            end_time = time.fromisoformat(request.form.get("end_time", ""))
+            if (
+                not class_id or not subject_id
+                or not db.session.get(AcademyClass, class_id)
+                or not db.session.get(Subject, subject_id)
+            ):
+                raise ValueError("Choose a valid class and subject.")
+            teacher = db.session.get(Teacher, teacher_id) if teacher_id else None
+            if not teacher or not _teacher_can_access_class(teacher, class_id):
+                raise ValueError("The selected teacher must be assigned to this class.")
+            if weekday not in range(7) or start_time >= end_time:
+                raise ValueError("Choose a weekday and a valid time range.")
+            if not Enrollment.query.filter_by(class_id=class_id, subject_id=subject_id).first():
+                raise ValueError("The selected class has no enrollment for this subject.")
+            room = request.form.get("room", "").strip()[:80] or None
+            conflict_conditions = [
+                TimetableEntry.class_id == class_id,
+                TimetableEntry.teacher_id == teacher_id,
+            ]
+            if room:
+                conflict_conditions.append(TimetableEntry.room == room)
+            overlap = TimetableEntry.query.filter(
+                TimetableEntry.weekday == weekday,
+                TimetableEntry.start_time < end_time,
+                TimetableEntry.end_time > start_time,
+                or_(*conflict_conditions),
+            ).first()
+            if overlap:
+                raise ValueError("That class, teacher, or room already has a timetable entry at this time.")
+            entry = TimetableEntry(
+                class_id=class_id, subject_id=subject_id, teacher_id=teacher_id,
+                weekday=weekday, start_time=start_time, end_time=end_time,
+                room=room,
+            )
+            db.session.add(entry)
+            log_action(current_user, "created timetable entry", f"class={class_id}, weekday={weekday}")
+            db.session.commit()
+            flash("Timetable entry added.", "success")
+            return redirect(url_for("academic.timetable"))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+
+    query = TimetableEntry.query
+    if current_user.role == "teacher":
+        teacher = Teacher.query.filter_by(user_id=current_user.id).first()
+        query = query.filter_by(teacher_id=teacher.id if teacher else -1)
+    elif current_user.role == "student":
+        student = _student_for_user(current_user)
+        enrolled = {(item.class_id, item.subject_id) for item in student.enrollments} if student else set()
+        query = query.filter(or_(*[
+            (TimetableEntry.class_id == class_id) & (TimetableEntry.subject_id == subject_id)
+            for class_id, subject_id in enrolled
+        ])) if enrolled else query.filter(TimetableEntry.id == -1)
+    elif current_user.role == "parent":
+        enrolled = {
+            (enrollment.class_id, enrollment.subject_id)
+            for child in current_user.children for enrollment in child.enrollments
+        }
+        query = query.filter(or_(*[
+            (TimetableEntry.class_id == class_id) & (TimetableEntry.subject_id == subject_id)
+            for class_id, subject_id in enrolled
+        ])) if enrolled else query.filter(TimetableEntry.id == -1)
+    elif current_user.role == "staff" and not can_manage:
+        abort(403)
+    elif current_user.role not in ("admin", "staff"):
+        abort(403)
+    entries = query.order_by(TimetableEntry.weekday, TimetableEntry.start_time).all()
+    return render_template(
+        "academic/timetable.html", entries=entries, can_manage=can_manage, weekdays=WEEKDAYS,
+        classes=AcademyClass.query.order_by(AcademyClass.name).all(),
+        subjects=Subject.query.order_by(Subject.name).all(),
+        teachers=Teacher.query.join(User).order_by(User.name).all(),
+    )
+
+
+@bp.route("/parents", methods=["GET", "POST"])
+@permission_required("manage_parents")
+def parents():
+    if request.method == "POST":
+        name = request.form.get("name", "").strip()
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        student_ids = {int(value) for value in request.form.getlist("student_ids") if value.isdigit()}
+        students = Student.query.filter(Student.id.in_(student_ids)).all() if student_ids else []
+        if not name or len(name) > 120 or not username or len(username) > 64:
+            flash("Enter a parent name and username within the length limits.", "danger")
+        elif len(password) < 10:
+            flash("Use a temporary password with at least 10 characters.", "danger")
+        elif User.query.filter_by(username=username).first():
+            flash("That username is already in use.", "danger")
+        elif not students or len(students) != len(student_ids):
+            flash("Link the parent to at least one valid student.", "danger")
+        else:
+            parent = User(name=name, username=username, role="parent", must_change_password=True)
+            parent.set_password(password)
+            parent.children = students
+            db.session.add(parent)
+            log_action(current_user, "created parent account", username)
+            try:
+                db.session.commit()
+                flash("Parent account created and linked to students.", "success")
+                return redirect(url_for("academic.parents"))
+            except IntegrityError:
+                db.session.rollback()
+                flash("The parent account could not be created.", "danger")
+    parent_accounts = User.query.filter_by(role="parent").order_by(User.name).all()
+    students = Student.query.join(User).order_by(User.name).all()
+    return render_template("academic/parents.html", parents=parent_accounts, students=students)
+
+
+@bp.get("/parent")
+@parent_required
+def parent_portal():
+    children = current_user.children
+    student_ids = [child.id for child in children]
+    invoices = FeeInvoice.query.filter(FeeInvoice.student_id.in_(student_ids)).order_by(
+        FeeInvoice.due_date
+    ).all() if student_ids else []
+    results = ExamResult.query.filter(ExamResult.student_id.in_(student_ids)).order_by(
+        ExamResult.updated_at.desc()
+    ).limit(50).all() if student_ids else []
+    records = AttendanceRecord.query.filter(AttendanceRecord.student_id.in_(student_ids)).order_by(
+        AttendanceRecord.id.desc()
+    ).limit(50).all() if student_ids else []
+    return render_template(
+        "academic/parent_portal.html", children=children, invoices=invoices,
+        results=results, records=records, invoice_status=_invoice_status,
+    )
+
+
+@bp.route("/announcements", methods=["GET", "POST"])
+@login_required
+def announcements():
+    can_manage = _can_manage("manage_announcements")
+    if request.method == "POST":
+        if not can_manage:
+            abort(403)
+        title = request.form.get("title", "").strip()
+        body = request.form.get("body", "").strip()
+        audience = request.form.get("audience", "")
+        if not title or len(title) > 160 or not body or len(body) > 5000:
+            flash("Enter a title and announcement text (up to 5,000 characters).", "danger")
+        elif audience not in ANNOUNCEMENT_AUDIENCES:
+            flash("Choose a valid announcement audience.", "danger")
+        else:
+            announcement = Announcement(
+                title=title, body=body, audience=audience, created_by=current_user,
+            )
+            db.session.add(announcement)
+            log_action(current_user, "published announcement", title)
+            db.session.commit()
+            flash("Announcement published.", "success")
+            return redirect(url_for("academic.announcements"))
+    query = Announcement.query.filter_by(is_published=True)
+    if current_user.role not in ("admin", "staff"):
+        query = query.filter(Announcement.audience.in_(("all", current_user.role)))
+    elif not can_manage:
+        query = query.filter(Announcement.audience.in_(("all", current_user.role)))
+    items = query.order_by(Announcement.created_at.desc()).all()
+    return render_template(
+        "academic/announcements.html", announcements=items, can_manage=can_manage,
+        audiences=ANNOUNCEMENT_AUDIENCES,
+    )

@@ -1,0 +1,15 @@
+"""Staff permission names and descriptions shared by setup and admin screens."""
+
+PERMISSIONS = {
+    "manage_students": "Create and maintain student accounts and records",
+    "manage_teachers": "Create and maintain teacher accounts and assignments",
+    "manage_staff": "Manage staff accounts and their permissions",
+    "manage_classes": "Manage classes, subjects, batches, and enrollments",
+    "manage_finance": "Manage fee invoices, payment channels, and payment reviews",
+    "manage_exams": "Schedule examinations and manage student results",
+    "manage_timetable": "Manage class timetables",
+    "manage_parents": "Manage parent accounts and linked students",
+    "manage_announcements": "Publish academy announcements",
+    "view_reports": "View and export attendance reports",
+    "edit_attendance": "Override attendance records with a reason",
+}

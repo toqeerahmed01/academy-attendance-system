@@ -24,7 +24,7 @@ def lan_ip():
 if __name__ == "__main__":
     address = lan_ip()
     port = int(os.environ.get("PORT", "8080"))
-    print(f"Academy Attendance is available on this computer: http://127.0.0.1:{port}")
+    print(f"Academy Management System is available on this computer: http://127.0.0.1:{port}")
     print(f"LAN address for other devices: http://{address}:{port}")
     if not os.environ.get("SECRET_KEY"):
         warnings.warn("Set SECRET_KEY to a persistent random value before using this app on your LAN.")

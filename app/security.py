@@ -24,6 +24,7 @@ def _role_required(*roles):
 admin_required = _role_required("admin")
 teacher_required = _role_required("teacher")
 student_required = _role_required("student")
+parent_required = _role_required("parent")
 
 
 def permission_required(permission):

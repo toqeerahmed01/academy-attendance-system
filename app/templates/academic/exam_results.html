@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Exam results{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div><h1 class="h3 mb-1">{{ exam.title }}</h1><p class="text-muted mb-0">{{ exam.academy_class.name }} · {{ exam.subject.name }} · {{ exam.exam_date }} · {{ exam.total_marks }} marks</p></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('academic.exams') }}">Back to exams</a>
+</div>
+<form method="post" class="card"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="table-responsive"><table class="table table-hover mb-0">
+    <thead><tr><th>Student</th><th>Roll number</th><th>Marks / {{ exam.total_marks }}</th><th>Remarks</th></tr></thead>
+    <tbody>{% for student in students %}{% set result = results.get(student.id) %}<tr>
+      <td>{{ student.user.name }}</td><td>{{ student.roll_no }}</td>
+      <td><input class="form-control" type="number" name="marks_{{ student.id }}" min="0" max="{{ exam.total_marks }}" step="0.01" value="{{ result.marks_obtained if result else '' }}"></td>
+      <td><input class="form-control" name="remarks_{{ student.id }}" maxlength="500" value="{{ result.remarks if result else '' }}"></td>
+    </tr>{% else %}<tr><td colspan="4" class="text-center text-muted py-4">No enrolled students for this class and subject.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% if students %}<div class="card-body"><button class="btn btn-primary">Save results</button></div>{% endif %}
+</form>
+{% endblock %}

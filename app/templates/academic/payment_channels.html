@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Payment channels{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div><h1 class="h3 mb-1">Payment channels</h1><p class="text-muted mb-0">Configure the transfer or wallet instructions shown to families.</p></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('academic.fees') }}">Back to fees</a>
+</div>
+<div class="alert alert-info">Payments are submitted with a reference and verified by academy staff. This setup does not automatically charge cards or connect to a payment provider.</div>
+{% if edit_channel %}
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5">Edit {{ edit_channel.name }}</h2>
+  <form method="post" action="{{ url_for('academic.update_payment_channel', channel_id=edit_channel.id) }}" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4"><label class="form-label" for="edit-name">Channel name</label>
+      <input class="form-control" id="edit-name" name="name" maxlength="80" value="{{ edit_channel.name }}" required>
+    </div>
+    <div class="col-md-8"><label class="form-label" for="edit-instructions">Payment instructions</label>
+      <textarea class="form-control" id="edit-instructions" name="instructions" maxlength="1000" rows="2" required>{{ edit_channel.instructions }}</textarea>
+    </div>
+    <div class="col-12"><button class="btn btn-primary">Save channel</button>
+      <a class="btn btn-outline-secondary" href="{{ url_for('academic.payment_channels') }}">Cancel</a>
+    </div>
+  </form>
+</div></div>
+{% endif %}
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5">Add a channel</h2>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4"><label class="form-label" for="name">Channel name</label>
+      <input class="form-control" id="name" name="name" maxlength="80" placeholder="Bank transfer or mobile wallet" required>
+    </div>
+    <div class="col-md-8"><label class="form-label" for="instructions">Payment instructions</label>
+      <textarea class="form-control" id="instructions" name="instructions" maxlength="1000" rows="2" required></textarea>
+    </div>
+    <div class="col-12"><button class="btn btn-primary">Add channel</button></div>
+  </form>
+</div></div>
+<div class="card"><table class="table table-hover mb-0">
+  <thead><tr><th>Channel</th><th>Instructions</th><th>Status</th><th></th></tr></thead>
+  <tbody>{% for channel in channels %}
+  <tr><td>{{ channel.name }}</td><td>{{ channel.instructions }}</td>
+    <td>{{ 'Active' if channel.is_active else 'Disabled' }}</td>
+    <td class="d-flex gap-2"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.payment_channels', edit=channel.id) }}">Edit</a>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="toggle"><input type="hidden" name="channel_id" value="{{ channel.id }}">
+      <button class="btn btn-sm btn-outline-secondary">{{ 'Disable' if channel.is_active else 'Enable' }}</button>
+    </form></td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="text-center text-muted py-4">No payment channels have been configured.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

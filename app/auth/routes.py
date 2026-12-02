@@ -18,6 +18,7 @@ def home():
             "staff": "admin.dashboard",
             "teacher": "teacher.dashboard",
             "student": "student.dashboard",
+            "parent": "academic.parent_portal",
         }.get(current_user.role, "auth.login")
         return redirect(url_for(endpoint))
     return redirect(url_for("auth.login"))

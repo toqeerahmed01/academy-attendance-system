@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Timetable{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Class timetable</h1>
+{% if can_manage %}
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5">Add a timetable period</h2>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-3"><label class="form-label" for="class_id">Class</label><select class="form-select" id="class_id" name="class_id" required>
+      {% for item in classes %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+    </select></div>
+    <div class="col-md-3"><label class="form-label" for="subject_id">Subject</label><select class="form-select" id="subject_id" name="subject_id" required>
+      {% for item in subjects %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+    </select></div>
+    <div class="col-md-3"><label class="form-label" for="teacher_id">Teacher</label><select class="form-select" id="teacher_id" name="teacher_id" required>
+      {% for item in teachers %}<option value="{{ item.id }}">{{ item.user.name }}</option>{% endfor %}
+    </select></div>
+    <div class="col-md-3"><label class="form-label" for="weekday">Day</label><select class="form-select" id="weekday" name="weekday" required>
+      {% for day in weekdays %}<option value="{{ loop.index0 }}">{{ day }}</option>{% endfor %}
+    </select></div>
+    <div class="col-md-3"><label class="form-label" for="start_time">Start</label><input class="form-control" id="start_time" name="start_time" type="time" required></div>
+    <div class="col-md-3"><label class="form-label" for="end_time">End</label><input class="form-control" id="end_time" name="end_time" type="time" required></div>
+    <div class="col-md-3"><label class="form-label" for="room">Room</label><input class="form-control" id="room" name="room" maxlength="80"></div>
+    <div class="col-12"><button class="btn btn-primary">Add period</button></div>
+  </form>
+</div></div>
+{% endif %}
+{% for day_index in range(7) %}
+  {% set day_entries = entries|selectattr('weekday','equalto',day_index)|list %}
+  {% if day_entries %}
+  <h2 class="h5 mt-4">{{ weekdays[day_index] }}</h2>
+  <div class="table-responsive card"><table class="table table-hover mb-0">
+    <thead><tr><th>Time</th><th>Class</th><th>Subject</th><th>Teacher</th><th>Room</th></tr></thead>
+    <tbody>{% for entry in day_entries %}<tr>
+      <td>{{ entry.start_time.strftime('%H:%M') }}–{{ entry.end_time.strftime('%H:%M') }}</td>
+      <td>{{ entry.academy_class.name }}</td><td>{{ entry.subject.name }}</td>
+      <td>{{ entry.teacher.user.name }}</td><td>{{ entry.room or '—' }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% endif %}
+{% endfor %}
+{% if not entries %}<div class="alert alert-light border">No timetable periods are available.</div>{% endif %}
+{% endblock %}

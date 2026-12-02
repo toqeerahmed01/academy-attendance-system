@@ -1,5 +1,5 @@
 from io import BytesIO
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
@@ -7,8 +7,9 @@ from app import db, utcnow
 from app.admin.routes import _mysql_backup, _restore_mysql_backup
 from app.attendance import close_expired_sessions, close_session, generate_code, submit_code
 from app.models import (
-    AcademyClass, AttendanceRecord, AttendanceSession, Enrollment, Student, Subject,
-    Setting, Teacher, User,
+    AcademyClass, Announcement, AttendanceRecord, AttendanceSession, Enrollment, Exam,
+    ExamResult, FeeInvoice, FeePayment, PaymentChannel, Setting, Student, Subject,
+    Teacher, TimetableEntry, User,
 )
 from werkzeug.datastructures import FileStorage
 
@@ -166,6 +167,216 @@ def test_admin_can_edit_and_delete_teacher_when_user_id_differs(client, app):
         assert db.session.get(User, teacher_user_id) is None
 
 
+def test_fee_invoice_payment_submission_and_admin_review(client, app):
+    _student_user, student, _session = create_academy()
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+
+    response = client.post("/academic/payment-channels", data={
+        "name": "Bank transfer",
+        "instructions": "Transfer to the academy account and enter the reference.",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        channel_id = PaymentChannel.query.one().id
+    assert client.get("/academic/payment-channels").status_code == 200
+    response = client.post(f"/academic/payment-channels/{channel_id}/update", data={
+        "name": "Bank transfer",
+        "instructions": "Use the academy bank account and enter the transfer reference.",
+    })
+    assert response.status_code == 302
+    response = client.post("/academic/fees", data={
+        "student_id": student.id,
+        "title": "Invalid precision",
+        "amount": "1.239",
+        "currency": "USD",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert FeeInvoice.query.count() == 0
+    response = client.post("/academic/fees", data={
+        "student_id": student.id,
+        "title": "Term 1 tuition",
+        "amount": "100.00",
+        "currency": "USD",
+        "due_date": date.today().isoformat(),
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        invoice = FeeInvoice.query.one()
+        invoice_id = invoice.id
+        assert invoice.invoice_number.startswith("INV-")
+
+    client.post("/logout")
+    client.post("/login", data={"username": "student", "password": "StudentPassword123!"})
+    assert client.get("/academic/my-fees").status_code == 200
+    response = client.post(f"/academic/invoices/{invoice_id}/payments", data={
+        "channel_id": channel_id,
+        "amount": "100.00",
+        "reference": "BANK-REF-100",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        payment = FeePayment.query.one()
+        assert payment.status == "pending"
+
+    response = client.post(f"/academic/invoices/{invoice_id}/payments", data={
+        "channel_id": channel_id,
+        "amount": "1.00",
+        "reference": "OVERPAY",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        assert FeePayment.query.count() == 1
+
+    client.post("/logout")
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    payment_id = FeePayment.query.one().id
+    response = client.post(f"/academic/payments/{payment_id}/review", data={"action": "approve"})
+    assert response.status_code == 302
+    with app.app_context():
+        payment = FeePayment.query.one()
+        assert payment.status == "paid"
+        assert payment.invoice.amount == payment.amount
+    assert client.get("/academic/fees").status_code == 200
+
+
+def test_parent_account_only_sees_linked_students(client, app):
+    _student_user, student, _session = create_academy()
+    with app.app_context():
+        other_user = User(name="Other Student", username="other", role="student")
+        other_user.set_password("OtherPassword123!")
+        db.session.add(other_user)
+        db.session.flush()
+        other_student = Student(user=other_user, roll_no="B-2")
+        db.session.add(other_student)
+        db.session.commit()
+        student_id = student.id
+        other_student_id = other_student.id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post("/academic/parents", data={
+        "name": "Family Account",
+        "username": "family",
+        "password": "ParentPassword123!",
+        "student_ids": [str(student_id)],
+    })
+    assert response.status_code == 302
+    client.post("/logout")
+    client.post("/login", data={"username": "family", "password": "ParentPassword123!"})
+    response = client.post("/change-password", data={
+        "password": "ParentPassword456!",
+        "confirm": "ParentPassword456!",
+    })
+    assert response.status_code == 302
+
+    response = client.get("/academic/parent")
+    assert response.status_code == 200
+    assert b"Student" in response.data
+    assert b"Other Student" not in response.data
+    assert client.get("/academic/my-results").status_code == 200
+
+    with app.app_context():
+        invoice = FeeInvoice(
+            invoice_number="INV-OTHER-001", student_id=other_student_id,
+            title="Other student's invoice", amount=100, currency="USD",
+        )
+        channel = PaymentChannel(name="Transfer", instructions="Use the account reference.")
+        db.session.add_all([invoice, channel])
+        db.session.commit()
+        invoice_id, channel_id = invoice.id, channel.id
+    response = client.post(f"/academic/invoices/{invoice_id}/payments", data={
+        "channel_id": channel_id, "amount": "10", "reference": "UNAUTHORIZED",
+    })
+    assert response.status_code == 403
+
+
+def test_exam_results_and_timetable_validate_academic_records(client, app):
+    _student_user, student, _session = create_academy()
+    with app.app_context():
+        teacher = Teacher.query.one()
+        academy_class = AcademyClass.query.one()
+        subject = Subject.query.one()
+        teacher_id, class_id, subject_id, student_id = teacher.id, academy_class.id, subject.id, student.id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post("/academic/exams", data={
+        "title": "Midterm",
+        "class_id": class_id,
+        "subject_id": subject_id,
+        "exam_date": date.today().isoformat(),
+        "total_marks": "100",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        exam_id = Exam.query.one().id
+
+    client.post("/logout")
+    client.post("/login", data={"username": "teacher", "password": "TeacherPassword123!"})
+    assert client.get(f"/academic/exams/{exam_id}/results").status_code == 200
+    response = client.post(f"/academic/exams/{exam_id}/results", data={
+        f"marks_{student_id}": "101",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert ExamResult.query.count() == 0
+    response = client.post(f"/academic/exams/{exam_id}/results", data={
+        f"marks_{student_id}": "88.888",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert ExamResult.query.count() == 0
+    response = client.post(f"/academic/exams/{exam_id}/results", data={
+        f"marks_{student_id}": "88.5",
+        f"remarks_{student_id}": "Good progress",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        assert ExamResult.query.one().marks_obtained == 88.5
+
+    client.post("/logout")
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post("/academic/timetable", data={
+        "class_id": class_id, "subject_id": subject_id, "teacher_id": teacher_id,
+        "weekday": "0", "start_time": "09:00", "end_time": "10:00", "room": "Room 1",
+    })
+    assert response.status_code == 302
+    response = client.post("/academic/timetable", data={
+        "class_id": class_id, "subject_id": subject_id, "teacher_id": teacher_id,
+        "weekday": "0", "start_time": "09:30", "end_time": "10:30", "room": "Room 1",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert TimetableEntry.query.count() == 1
+    assert client.get("/academic/timetable").status_code == 200
+
+
+def test_announcements_are_filtered_by_audience(client, app):
+    with app.app_context():
+        admin = User(name="Admin", username="admin", role="admin")
+        admin.set_password("AdminPassword123!")
+        student = User(name="Student", username="student", role="student")
+        student.set_password("StudentPassword123!")
+        db.session.add_all([admin, student])
+        db.session.flush()
+        db.session.add_all([
+            Announcement(title="Student notice", body="For students only.", audience="student", created_by=admin),
+            Announcement(title="Parent notice", body="For parents only.", audience="parent", created_by=admin),
+        ])
+        db.session.commit()
+
+    client.post("/login", data={"username": "student", "password": "StudentPassword123!"})
+    response = client.get("/academic/announcements")
+    assert response.status_code == 200
+    assert b"Student notice" in response.data
+    assert b"Parent notice" not in response.data
+
+
+def test_health_endpoint_checks_database(client):
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json == {"status": "ok"}
+
+
 def test_student_can_self_register_and_sign_in(client, app):
     response = client.post("/register/student", data={
         "name": "Self Registered Student",
@@ -284,3 +495,24 @@ def test_logical_backup_restores_table_data(app):
     assert AttendanceRecord.query.count() == 0
     assert Setting.query.filter_by(key="after-backup").count() == 0
     assert AttendanceSession.query.one().id == session_id
+
+
+def test_logical_backup_restores_older_backups_without_new_academic_tables(app):
+    import json
+
+    _user, _student, _session = create_academy()
+    payload = json.loads(_mysql_backup().getvalue())
+    for table in (
+        "parent_students", "payment_channel", "fee_invoice", "fee_payment",
+        "exam", "exam_result", "timetable_entry", "announcement",
+    ):
+        payload["tables"].pop(table, None)
+
+    _restore_mysql_backup(FileStorage(
+        stream=BytesIO(json.dumps(payload).encode("utf-8")),
+        filename="older-backup.json",
+    ))
+
+    assert AttendanceSession.query.count() == 1
+    assert FeeInvoice.query.count() == 0
+    assert Announcement.query.count() == 0

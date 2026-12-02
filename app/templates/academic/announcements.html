@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Announcements{% endblock %}
+{% block content %}
+<h1 class="h3 mb-3">Announcements</h1>
+{% if can_manage %}
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5">Publish an announcement</h2>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-8"><label class="form-label" for="title">Title</label><input class="form-control" id="title" name="title" maxlength="160" required></div>
+    <div class="col-md-4"><label class="form-label" for="audience">Audience</label>
+      <select class="form-select" id="audience" name="audience">{% for audience in audiences %}<option value="{{ audience }}">{{ audience|title }}</option>{% endfor %}</select>
+    </div>
+    <div class="col-12"><label class="form-label" for="body">Message</label><textarea class="form-control" id="body" name="body" maxlength="5000" rows="4" required></textarea></div>
+    <div class="col-12"><button class="btn btn-primary">Publish announcement</button></div>
+  </form>
+</div></div>
+{% endif %}
+{% for item in announcements %}<article class="card mb-3"><div class="card-body">
+  <div class="d-flex justify-content-between gap-2"><h2 class="h5 mb-1">{{ item.title }}</h2><span class="small text-muted">{{ item.created_at|localtime }}</span></div>
+  <p class="small text-muted">For {{ item.audience }}</p>
+  <div class="announcement-body">{{ item.body }}</div>
+</div></article>
+{% else %}<div class="alert alert-light border">There are no announcements.</div>{% endfor %}
+{% endblock %}

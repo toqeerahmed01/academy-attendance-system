@@ -2,11 +2,13 @@
 
 from datetime import datetime, timezone
 
-from flask import Flask
+from flask import Flask, jsonify
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -28,6 +30,9 @@ def create_app(test_config=None):
     if app.config.get("ACADEMY_LAN_SUBNET"):
         import ipaddress
         ipaddress.ip_network(app.config["ACADEMY_LAN_SUBNET"], strict=False)
+    if app.config.get("TRUST_PROXY"):
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
     db.init_app(app)
     migrate.init_app(app, db)
     login_manager.init_app(app)
@@ -37,6 +42,7 @@ def create_app(test_config=None):
 
     from app import models  # noqa: F401
     from app.admin import bp as admin_bp
+    from app.academic import bp as academic_bp
     from app.auth import bp as auth_bp
     from app.api import bp as api_bp
     from app.student import bp as student_bp
@@ -44,9 +50,20 @@ def create_app(test_config=None):
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp, url_prefix="/admin")
+    app.register_blueprint(academic_bp, url_prefix="/academic")
     app.register_blueprint(teacher_bp, url_prefix="/teacher")
     app.register_blueprint(student_bp, url_prefix="/student")
     app.register_blueprint(api_bp, url_prefix="/api")
+
+    @app.get("/health")
+    def health():
+        try:
+            db.session.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception("Database health check failed.")
+            return jsonify(status="unhealthy"), 503
+        return jsonify(status="ok")
 
     @app.template_filter("localtime")
     def localtime(value, fmt="%Y-%m-%d %H:%M"):

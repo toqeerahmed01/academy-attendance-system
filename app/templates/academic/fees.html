@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Fee management{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h3 mb-1">Fee management</h1><p class="text-muted mb-0">Issue invoices and review submitted payments.</p></div>
+  <a class="btn btn-outline-primary" href="{{ url_for('academic.payment_channels') }}">Payment channels</a>
+</div>
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5">Create invoice</h2>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4"><label class="form-label" for="student_id">Student</label>
+      <select class="form-select" id="student_id" name="student_id" required>
+        <option value="">Choose student</option>
+        {% for student in students %}<option value="{{ student.id }}">{{ student.user.name }} · {{ student.roll_no }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4"><label class="form-label" for="title">Fee description</label>
+      <input class="form-control" id="title" name="title" maxlength="160" placeholder="Term 1 tuition" required>
+    </div>
+    <div class="col-md-2"><label class="form-label" for="amount">Amount</label>
+      <input class="form-control" id="amount" name="amount" type="number" min="0.01" step="0.01" required>
+    </div>
+    <div class="col-md-2"><label class="form-label" for="currency">Currency</label>
+      <input class="form-control text-uppercase" id="currency" name="currency" maxlength="3" placeholder="USD" required>
+    </div>
+    <div class="col-md-3"><label class="form-label" for="due_date">Due date</label>
+      <input class="form-control" id="due_date" name="due_date" type="date">
+    </div>
+    <div class="col-12"><button class="btn btn-primary">Create invoice</button></div>
+  </form>
+</div></div>
+
+<h2 class="h5">Invoices</h2>
+<div class="table-responsive card mb-4"><table class="table table-hover mb-0">
+  <thead><tr><th>Invoice</th><th>Student</th><th>Fee</th><th>Amount</th><th>Due</th><th>Status</th></tr></thead>
+  <tbody>{% for invoice in invoices %}
+  <tr>
+    <td>{{ invoice.invoice_number }}</td><td>{{ invoice.student.user.name }} · {{ invoice.student.roll_no }}</td>
+    <td>{{ invoice.title }}</td><td>{{ invoice.amount }} {{ invoice.currency }}</td>
+    <td>{{ invoice.due_date or '—' }}</td><td>{{ invoice_status(invoice) }}</td>
+  </tr>
+  {% else %}<tr><td colspan="6" class="text-center text-muted py-4">No invoices yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+
+<h2 class="h5">Payments awaiting review</h2>
+<div class="table-responsive card"><table class="table table-hover mb-0">
+  <thead><tr><th>Student</th><th>Invoice</th><th>Channel</th><th>Reference</th><th>Amount</th><th>Submitted</th><th>Action</th></tr></thead>
+  <tbody>{% for payment in payments %}
+  <tr>
+    <td>{{ payment.invoice.student.user.name }}</td><td>{{ payment.invoice.invoice_number }}</td>
+    <td>{{ payment.channel.name }}</td><td>{{ payment.reference }}</td>
+    <td>{{ payment.amount }} {{ payment.invoice.currency }}</td><td>{{ payment.created_at|localtime }}</td>
+    <td><div class="d-flex gap-2">
+      {% for action, label, style in [('approve','Approve','success'),('reject','Reject','outline-danger')] %}
+      <form method="post" action="{{ url_for('academic.review_payment', payment_id=payment.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="{{ action }}">
+        <button class="btn btn-sm btn-{{ style }}">{{ label }}</button>
+      </form>
+      {% endfor %}
+    </div></td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="text-center text-muted py-4">No payments need review.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}
