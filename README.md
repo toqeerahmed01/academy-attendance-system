@@ -9,7 +9,7 @@ A Flask academic management portal with attendance, fee tracking, examinations, 
 - Admin, teacher, student, and permission-scoped staff accounts; new self-registered accounts require a unique email address and can sign in with email or username.
 - Academy name and logo configurable by an administrator, with academy branding across sign-in, navigation, browser tab/favicon, and printable payment receipts.
 - Every signed-in role can change its own password from the **Change password** link; regular changes require the current password, while first-login/reset changes require a new password.
-- Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, late status, and absent marking when sessions close or expire.
+- Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, direct teacher roll calls without student codes, late status, and absent marking when sessions close or expire.
 - Attendance reports with date/class/student filters, CSV/PDF exports, attendance overrides with reasons, and audit history.
 - Fee invoices, payment channels configurable by an administrator, payment-reference submissions, staff verification, and printable receipts for confirmed payments.
 - Exam scheduling, teacher-entered results, class timetables with conflict checks, parent accounts linked to selected students, and audience-targeted announcements.
@@ -177,6 +177,10 @@ Do not use these demo accounts on a public deployment. Set `SEED_DEMO_DATA=false
 From the sign-in page, students, teachers, and staff can create accounts with an email address. New accounts can sign in with either their email or username; the app does not currently send email verification messages. Students provide their roll number and can sign in immediately, but an administrator still needs to enroll them in classes. Teacher and staff accounts remain inactive until an administrator activates them. A staff account receives no module permissions until an administrator grants them under **Staff → Permissions**.
 
 Students can view only their own profile, classes, attendance, fees and payment status, exam results, timetable, and announcements. Their dashboard includes upcoming exams and a weekly timetable preview. Students, teachers, and staff may optionally upload a profile photo during sign-up; administrators can add, replace, or remove photos from account management. Photos are stored outside the public static directory and served only to the account owner, that student's linked parent, administrators, and staff whose permissions cover the account. The same student photo appears on verified payment receipts. Official records such as roll number and enrollments are managed by the academy.
+
+## Teacher manual roll call
+
+Teachers can either start a timed code session or use **Manual roll call** on their dashboard to record attendance for an enrolled class and date. Manual roll calls save a closed attendance session directly, so students do not need to enter a code. During any session, the teacher can also mark or correct individual students from the **Direct roll call** roster; these records appear in the existing attendance history and reports.
 
 ## Admin workflow
 

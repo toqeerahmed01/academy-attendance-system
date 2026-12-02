@@ -869,3 +869,83 @@ def test_logical_backup_restores_older_backups_without_new_academic_tables(app):
     assert AttendanceSession.query.count() == 1
     assert FeeInvoice.query.count() == 0
     assert Announcement.query.count() == 0
+
+
+def test_teacher_can_record_a_manual_roll_call_without_student_code(client, app):
+    _student_user, student, code_session = create_academy()
+    client.post("/login", data={"username": "teacher", "password": "TeacherPassword123!"})
+    attendance_date = (utcnow().date() - timedelta(days=1)).isoformat()
+
+    response = client.get(
+        f"/teacher/attendance/manual?class_subject={code_session.class_id}:{code_session.subject_id}"
+        f"&attendance_date={attendance_date}"
+    )
+    assert response.status_code == 200
+    assert b"students do not need to enter a code" in response.data.lower()
+
+    response = client.post("/teacher/attendance/manual", data={
+        "class_id": code_session.class_id,
+        "subject_id": code_session.subject_id,
+        "attendance_date": attendance_date,
+        f"status_{student.id}": "present",
+    })
+    assert response.status_code == 302
+
+    with app.app_context():
+        manual_session = AttendanceSession.query.filter(
+            AttendanceSession.id != code_session.id
+        ).one()
+        assert manual_session.status == "closed"
+        assert manual_session.manual_sheet.attendance_date.isoformat() == attendance_date
+        assert AttendanceRecord.query.filter_by(
+            session_id=manual_session.id, student_id=student.id
+        ).one().status == "present"
+        student_user = db.session.get(User, student.user_id)
+        record, message, category = submit_code(student_user, manual_session.code)
+        assert record is None
+        assert category == "danger"
+        assert "closed" in message
+
+
+def test_teacher_can_mark_and_update_attendance_from_session_roster(client, app):
+    _student_user, student, session = create_academy()
+    client.post("/login", data={"username": "teacher", "password": "TeacherPassword123!"})
+
+    response = client.get(f"/teacher/sessions/{session.id}")
+    assert response.status_code == 200
+    assert b"Direct roll call" in response.data
+
+    for status in ("present", "late"):
+        response = client.post(
+            f"/teacher/sessions/{session.id}/attendance",
+            data={"student_id": student.id, "status": status},
+        )
+        assert response.status_code == 302
+
+    with app.app_context():
+        records = AttendanceRecord.query.filter_by(
+            session_id=session.id, student_id=student.id
+        ).all()
+        assert len(records) == 1
+        assert records[0].status == "late"
+        assert records[0].edit_reason == "Teacher manually marked attendance"
+
+
+def test_teacher_cannot_manually_mark_a_student_outside_session_enrollment(client, app):
+    _student_user, _student, session = create_academy()
+    outsider_user = User(name="Outsider", username="outsider", role="student")
+    outsider_user.set_password("StudentPassword123!")
+    outsider = Student(user=outsider_user, roll_no="B-2")
+    db.session.add(outsider)
+    db.session.commit()
+    client.post("/login", data={"username": "teacher", "password": "TeacherPassword123!"})
+
+    response = client.post(
+        f"/teacher/sessions/{session.id}/attendance",
+        data={"student_id": outsider.id, "status": "present"},
+    )
+
+    assert response.status_code == 404
+    assert AttendanceRecord.query.filter_by(
+        session_id=session.id, student_id=outsider.id
+    ).count() == 0

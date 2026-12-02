@@ -27,6 +27,36 @@
   {% else %}<tr><td colspan="3" class="text-muted text-center">Waiting for submissions…</td></tr>{% endfor %}
   </tbody>
 </table></div>
+<h2 class="h5 mt-4">Direct roll call <span class="text-muted fw-normal">(no student code required)</span></h2>
+<p class="text-muted">Mark or correct attendance for enrolled students. This is available while the session is open or closed.</p>
+<div class="table-responsive card"><table class="table table-striped align-middle mb-0">
+  <thead><tr><th>Student</th><th>Roll number</th><th>Current status</th><th>Set status</th></tr></thead>
+  <tbody>
+  {% for enrollment in enrollments %}
+    {% set record = records_by_student.get(enrollment.student_id) %}
+    <tr>
+      <td>{{ enrollment.student.user.name }}</td>
+      <td>{{ enrollment.student.roll_no }}</td>
+      <td>{{ record.status|capitalize if record else 'Not marked' }}</td>
+      <td>
+        <form class="d-flex gap-2" method="post" action="{{ url_for('teacher.record_attendance', session_id=attendance_session.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="student_id" value="{{ enrollment.student_id }}">
+          <select class="form-select form-select-sm" name="status" aria-label="Attendance status for {{ enrollment.student.user.name }}" required>
+            <option value="" {% if not record %}selected{% endif %} disabled>Choose status</option>
+            {% for value, label in [('present', 'Present'), ('late', 'Late'), ('absent', 'Absent')] %}
+              <option value="{{ value }}" {% if record and record.status == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <button class="btn btn-sm btn-outline-primary">Save</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="4" class="text-muted text-center">No students are enrolled in this class and subject.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
 {% endblock %}
 {% block scripts %}
 <script>

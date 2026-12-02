@@ -22,6 +22,7 @@
         <button class="btn btn-primary">Start session</button>
       </form>
       {% else %}<p class="text-muted mb-0">No classes have been assigned to your account yet.</p>{% endif %}
+      {% if classes %}<p class="form-text mt-3 mb-0">Students may use the code, or you can mark their attendance yourself from the session roster without asking them to enter it.</p>{% endif %}
     </div></div>
   </div>
   <div class="col-xl-7">
@@ -34,4 +35,25 @@
     {% else %}<div class="alert alert-light border">You have no open sessions.</div>{% endfor %}
   </div>
 </div>
+<div class="card mt-4"><div class="card-body">
+  <h2 class="h5">Manual roll call</h2>
+  <p class="text-muted">Record attendance for a class and date directly. Students do not need an attendance code.</p>
+  {% if manual_options %}
+  <form method="get" action="{{ url_for('teacher.manual_attendance') }}" class="row g-3 align-items-end">
+    <div class="col-md-6">
+      <label class="form-label" for="class_subject">Class and subject</label>
+      <select class="form-select" id="class_subject" name="class_subject" required>
+        {% for enrollment in manual_options %}
+        <option value="{{ enrollment.class_id }}:{{ enrollment.subject_id }}">{{ enrollment.academy_class.name }} · {{ enrollment.subject.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label" for="attendance_date">Attendance date</label>
+      <input class="form-control" type="date" id="attendance_date" name="attendance_date" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required>
+    </div>
+    <div class="col-md-2"><button class="btn btn-outline-primary w-100">Open roll call</button></div>
+  </form>
+  {% else %}<p class="mb-0">No enrolled class subjects are assigned to your account.</p>{% endif %}
+</div></div>
 {% endblock %}

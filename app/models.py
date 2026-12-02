@@ -147,6 +147,23 @@ class AttendanceSession(db.Model):
     subject = db.relationship("Subject")
     teacher = db.relationship("Teacher")
     records = db.relationship("AttendanceRecord", back_populates="session", cascade="all, delete-orphan")
+    manual_sheet = db.relationship(
+        "ManualAttendanceSheet", back_populates="session", uselist=False, cascade="all, delete-orphan"
+    )
+
+
+class ManualAttendanceSheet(db.Model):
+    session_id = db.Column(db.Integer, db.ForeignKey("attendance_session.id"), primary_key=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("academy_classes.id"), nullable=False)
+    subject_id = db.Column(db.Integer, db.ForeignKey("subject.id"), nullable=False)
+    attendance_date = db.Column(db.Date, nullable=False)
+    recorded_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    __table_args__ = (
+        db.UniqueConstraint("class_id", "subject_id", "attendance_date"),
+    )
+    session = db.relationship("AttendanceSession", back_populates="manual_sheet")
+    recorded_by = db.relationship("User")
 
 
 class AttendanceRecord(db.Model):
