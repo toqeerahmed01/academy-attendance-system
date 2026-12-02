@@ -20,11 +20,19 @@
   </form>
 </div></div>
 <div class="table-responsive card"><table class="table table-hover mb-0">
-  <thead><tr><th>Parent</th><th>Username</th><th>Linked students</th><th>Status</th></tr></thead>
+  <thead><tr><th>Parent</th><th>Username</th><th>Linked students</th><th>Status</th><th>Actions</th></tr></thead>
   <tbody>{% for parent in parents %}<tr>
     <td>{{ parent.name }}</td><td>{{ parent.username }}</td>
     <td>{% for student in parent.children %}{{ student.user.name }}{% if not loop.last %}, {% endif %}{% else %}None{% endfor %}</td>
-    <td>{{ 'Active' if parent.is_active else 'Inactive' }}</td>
-  </tr>{% else %}<tr><td colspan="4" class="text-center text-muted py-4">No parent accounts have been created.</td></tr>{% endfor %}</tbody>
+    <td>{% if parent.id in removed_parent_ids %}Removed · history retained{% else %}{{ 'Active' if parent.is_active else 'Inactive' }}{% endif %}</td>
+    <td>
+      {% if current_user.role == 'admin' and parent.id not in removed_parent_ids %}
+      <form method="post" action="{{ url_for('academic.delete_parent', parent_id=parent.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-sm btn-outline-danger" data-confirm="Remove this parent's login and unlink their students? Historical payment and audit records will be retained with the account anonymized.">Delete account</button>
+      </form>
+      {% else %}<span class="text-muted">—</span>{% endif %}
+    </td>
+  </tr>{% else %}<tr><td colspan="5" class="text-center text-muted py-4">No parent accounts have been created.</td></tr>{% endfor %}</tbody>
 </table></div>
 {% endblock %}

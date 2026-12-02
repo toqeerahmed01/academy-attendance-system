@@ -7,12 +7,12 @@ A Flask academic management portal with attendance, fee tracking, examinations, 
 ## Features
 
 - Academy-branded public home and shared sign-in for admins, teachers, students, parents, and staff; student, teacher, and staff sign-ups require unique email addresses.
-- Academy name and logo configurable by an administrator, with academy branding across sign-in, navigation, browser tab/favicon, and printable payment receipts.
+- Academy name, logo, and portal colors configurable by an administrator, with academy branding across the public home page, sign-in, navigation, browser tab/favicon, and printable payment receipts.
 - Every signed-in role can change its own password from the **Change password** link; regular changes require the current password, while first-login/reset changes require a new password.
 - Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, direct teacher roll calls without student codes, late status, and absent marking when sessions close or expire.
 - Attendance reports with date/class/student filters, CSV/PDF exports, attendance overrides with reasons, and audit history.
 - Manual and recurring fee invoices, class-based monthly tuition (default due day 1), one-time exam fees, partial cash receipts, payment-reference submissions, staff verification, and printable payment receipts.
-- Exam scheduling, teacher-entered results, class timetables with conflict checks, parent accounts linked to selected students, and audience-targeted announcements.
+- Exam scheduling, teacher-entered results, class timetables with conflict checks, parent accounts linked to selected students, administrator-controlled parent access removal that anonymizes accounts while retaining payment/audit history, and audience-targeted announcements.
 - XAMPP database backup download and restore, password reset and account activation controls.
 - CSRF-protected forms, hashed passwords, forced password changes for seeded accounts, rate-limited invalid attendance-code attempts, and role/permission checks.
 - Responsive, mobile-friendly dashboards, navigation, fee forms, and payment tables use assets stored locally under `app/static/`; the app makes no runtime CDN requests.

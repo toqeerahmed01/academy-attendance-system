@@ -13,7 +13,7 @@ from app.attendance import close_expired_sessions, close_session, generate_code,
 from app.fee_billing import generate_due_fee_plan_invoices
 from app.image_uploads import save_image_upload
 from app.models import (
-    AcademyClass, Announcement, AttendanceRecord, AttendanceSession, Enrollment, Exam,
+    AcademyClass, Announcement, AuditLog, AttendanceRecord, AttendanceSession, Enrollment, Exam,
     ExamResult, FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, FeePlanInvoice,
     PaymentChannel, Permission, Setting, Staff, Student, Subject, Teacher, TimetableEntry,
     User, UserPermission, UserProfile,
@@ -707,6 +707,83 @@ def test_parent_account_only_sees_linked_students(client, app):
         "channel_id": channel_id, "amount": "10", "reference": "UNAUTHORIZED",
     })
     assert response.status_code == 403
+
+
+def test_admin_removes_parent_access_and_preserves_anonymized_history(client, app):
+    _student_user, student, _session = create_academy()
+    student_id = student.id
+    with app.app_context():
+        student = db.session.get(Student, student_id)
+        parent = User(
+            name="Parent Name", username="parent-to-remove", email="parent@example.com",
+            role="parent",
+        )
+        parent.set_password("ParentPassword123!")
+        parent.children = [student]
+        db.session.add(parent)
+        db.session.flush()
+        parent_id = parent.id
+        admin = User.query.filter_by(role="admin").one()
+        invoice = FeeInvoice(
+            invoice_number="PARENT-DELETE-001", student=student, title="Tuition",
+            amount=100, currency="USD",
+        )
+        channel = PaymentChannel(name="Parent transfer", instructions="Use the invoice number.")
+        db.session.add_all([invoice, channel, UserProfile(
+            user=parent, image_filename=f"profile-{'a' * 32}.png",
+        )])
+        db.session.flush()
+        payment = FeePayment(
+            invoice=invoice, channel=channel, amount=10, reference="PARENT-REF",
+            status="approved", submitted_by=parent,
+        )
+        parent_audit = AuditLog(user=parent, action="parent activity")
+        creation_audit = AuditLog(
+            user=admin, action="created parent account",
+            details=f"parent_id={parent_id}; username={parent.username}",
+        )
+        db.session.add_all([payment, parent_audit, creation_audit])
+        db.session.commit()
+        payment_id = payment.id
+        parent_audit_id = parent_audit.id
+        creation_audit_id = creation_audit.id
+
+    client.post("/login", data={
+        "username": "parent-to-remove", "password": "ParentPassword123!",
+    })
+    assert client.post(f"/academic/parents/{parent_id}/delete").status_code == 403
+    client.post("/logout")
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+
+    parent_list = client.get("/academic/parents")
+    assert parent_list.status_code == 200
+    assert b"Delete account" in parent_list.data
+    response = client.post(f"/academic/parents/{parent_id}/delete")
+    assert response.status_code == 302
+    parent_list = client.get("/academic/parents")
+    assert b"Removed \xc2\xb7 history retained" in parent_list.data
+    assert b"Delete account" not in parent_list.data
+
+    with app.app_context():
+        parent = db.session.get(User, parent_id)
+        student = db.session.get(Student, student_id)
+        payment = db.session.get(FeePayment, payment_id)
+        parent_audit = db.session.get(AuditLog, parent_audit_id)
+        creation_audit = db.session.get(AuditLog, creation_audit_id)
+        assert not parent.is_active
+        assert parent.name == f"Removed parent account #{parent_id}"
+        assert parent.username.startswith(f"removed-parent-{parent_id}-")
+        assert parent.email is None
+        assert parent.children == []
+        assert parent.profile is None
+        assert parent.check_password("ParentPassword123!") is False
+        assert student is not None
+        assert payment.status == "approved"
+        assert payment.submitted_by_id == parent_id
+        assert payment.submitted_by.name == parent.name
+        assert parent_audit.user_id == parent_id
+        assert creation_audit.details == f"parent_id={parent_id}; username removed"
+        assert AuditLog.query.filter_by(action="deleted parent account").count() == 1
 
 
 def test_parent_dashboard_links_to_fees_and_allows_payment_for_linked_student(client, app):

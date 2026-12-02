@@ -4,8 +4,8 @@
 <section class="public-hero mb-4">
   <div class="public-hero-copy">
     <span class="eyebrow">Academy portal</span>
-    <h1 class="public-hero-title">A better-connected learning community.</h1>
-    <p class="public-hero-description">A secure place for students, teachers, families, and academy staff to manage the school day and stay informed.</p>
+    <h1 class="public-hero-title">Welcome to {{ academy_name }}.</h1>
+    <p class="public-hero-description">A secure place for {{ academy_name }} students, teachers, families, and staff to manage the school day and stay informed.</p>
     <div class="d-flex flex-wrap gap-2">
       <a class="btn btn-primary btn-lg" href="{{ url_for('auth.login') }}">Sign in to {{ academy_name }}</a>
       <a class="btn btn-outline-primary btn-lg" href="#create-account">Create an account</a>

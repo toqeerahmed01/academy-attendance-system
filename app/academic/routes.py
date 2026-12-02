@@ -4,7 +4,7 @@ from datetime import date, time, timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -13,12 +13,13 @@ from app import db, utcnow
 from app.academic import bp
 from app.fee_billing import generate_due_fee_plan_invoices, invoice_status as _invoice_status
 from app.fee_billing import invoice_totals as _invoice_totals
+from app.image_uploads import remove_image
 from app.models import (
-    AcademyClass, Announcement, AttendanceRecord, Enrollment, Exam, ExamResult,
+    AcademyClass, Announcement, AttendanceRecord, AuditLog, Enrollment, Exam, ExamResult,
     FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, PaymentChannel,
     Student, Subject, Teacher, TimetableEntry, User, log_action,
 )
-from app.security import parent_required, permission_required
+from app.security import admin_required, parent_required, permission_required
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 ANNOUNCEMENT_AUDIENCES = ("all", "student", "teacher", "parent", "staff")
@@ -815,8 +816,12 @@ def parents():
             parent.set_password(password)
             parent.children = students
             db.session.add(parent)
-            log_action(current_user, "created parent account", username)
             try:
+                db.session.flush()
+                log_action(
+                    current_user, "created parent account",
+                    f"parent_id={parent.id}; username={username}",
+                )
                 db.session.commit()
                 flash("Parent account created and linked to students.", "success")
                 return redirect(url_for("academic.parents"))
@@ -825,7 +830,56 @@ def parents():
                 flash("The parent account could not be created.", "danger")
     parent_accounts = User.query.filter_by(role="parent").order_by(User.name).all()
     students = Student.query.join(User).order_by(User.name).all()
-    return render_template("academic/parents.html", parents=parent_accounts, students=students)
+    removed_parent_ids = {
+        parent.id for parent in parent_accounts
+        if not parent.is_active and parent.username.startswith(f"removed-parent-{parent.id}-")
+    }
+    return render_template(
+        "academic/parents.html", parents=parent_accounts, students=students,
+        removed_parent_ids=removed_parent_ids,
+    )
+
+
+@bp.post("/parents/<int:parent_id>/delete")
+@admin_required
+def delete_parent(parent_id):
+    parent = User.query.filter_by(id=parent_id, role="parent").first_or_404()
+    if not parent.is_active and parent.username.startswith(f"removed-parent-{parent.id}-"):
+        flash("This parent account was already removed.", "warning")
+        return redirect(url_for("academic.parents"))
+
+    original_username = parent.username
+    profile_image = parent.profile.image_filename if parent.profile else None
+    parent.children = []
+    parent.name = f"Removed parent account #{parent.id}"
+    parent.username = f"removed-parent-{parent.id}-{uuid4().hex}"
+    parent.email = None
+    parent.is_active = False
+    parent.must_change_password = False
+    parent.set_password(uuid4().hex)
+    if parent.profile:
+        db.session.delete(parent.profile)
+    creation_audit = AuditLog.query.filter_by(
+        action="created parent account",
+        details=f"parent_id={parent.id}; username={original_username}",
+    ).order_by(AuditLog.id.desc()).first()
+    if creation_audit is None:
+        creation_audit = AuditLog.query.filter_by(
+            action="created parent account", details=original_username,
+        ).order_by(AuditLog.id.desc()).first()
+    if creation_audit:
+        creation_audit.details = f"parent_id={parent.id}; username removed"
+    log_action(
+        current_user, "deleted parent account",
+        f"parent_id={parent.id}; access removed; historical records retained",
+    )
+    db.session.commit()
+    remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], profile_image, "profile-")
+    flash(
+        "Parent access was removed and student links cleared. Payment and audit history were retained.",
+        "success",
+    )
+    return redirect(url_for("academic.parents"))
 
 
 @bp.get("/parent")
