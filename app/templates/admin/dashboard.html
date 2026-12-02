@@ -41,6 +41,11 @@
         <div class="metric-title">{{ title }}</div>
         <div class="metric-value">{{ value }}</div>
         <div class="metric-note">{{ note }}</div>
+        {% if title == "Today's attendance" %}
+        <div class="metric-progress" role="progressbar" aria-label="Attendance recorded as present or late" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percentage }}">
+          <div class="metric-progress-bar" style="width: {{ [percentage, 100]|min }}%"></div>
+        </div>
+        {% endif %}
       </div>
     </article>
   </div>
@@ -115,7 +120,7 @@
       {% if current_user.role == 'admin' %}
       <a class="dashboard-action" href="{{ url_for('admin.branding_settings') }}">
         <span class="dashboard-action-icon tone-amber" aria-hidden="true">BR</span>
-        <span class="dashboard-action-copy"><strong>Academy branding</strong><small>Name and browser-tab logo</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+        <span class="dashboard-action-copy"><strong>Academy branding</strong><small>Logo and portal colors</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
       </a>
       {% endif %}
     </div>

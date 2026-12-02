@@ -11,6 +11,11 @@ from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.theme import (
+    DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR, accessible_color_ink, primary_text_color,
+    safe_hex_color,
+)
+
 db = SQLAlchemy()
 migrate = Migrate()
 login_manager = LoginManager()
@@ -81,12 +86,28 @@ def create_app(test_config=None):
         settings = {
             setting.key: setting.value
             for setting in Setting.query.filter(
-                Setting.key.in_(("academy_name", "academy_logo"))
+                Setting.key.in_((
+                    "academy_name", "academy_logo", "academy_primary_color",
+                    "academy_accent_color",
+                ))
             ).all()
         }
+        primary_color = safe_hex_color(
+            settings.get("academy_primary_color", app.config.get("ACADEMY_PRIMARY_COLOR")),
+            DEFAULT_PRIMARY_COLOR,
+        )
+        accent_color = safe_hex_color(
+            settings.get("academy_accent_color", app.config.get("ACADEMY_ACCENT_COLOR")),
+            DEFAULT_ACCENT_COLOR,
+        )
         return {
             "academy_name": settings.get("academy_name") or app.config["ACADEMY_NAME"],
             "academy_logo": settings.get("academy_logo", ""),
+            "academy_primary_color": primary_color,
+            "academy_accent_color": accent_color,
+            "academy_primary_text": primary_text_color(primary_color),
+            "academy_primary_ink": accessible_color_ink(primary_color),
+            "academy_accent_ink": accessible_color_ink(accent_color),
         }
 
     @app.errorhandler(403)

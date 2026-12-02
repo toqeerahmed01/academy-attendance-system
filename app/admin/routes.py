@@ -26,6 +26,9 @@ from app.models import (
 )
 from app.permissions import PERMISSIONS
 from app.security import admin_required, permission_required
+from app.theme import (
+    DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR, normalize_hex_color, safe_hex_color,
+)
 from app.admin import bp
 
 BACKUP_FORMAT = "academy-attendance-backup"
@@ -108,56 +111,92 @@ def academy_logo(filename):
 def branding_settings():
     current_name = Setting.get_value("academy_name", current_app.config["ACADEMY_NAME"])
     current_logo = Setting.get_value("academy_logo", "")
+    default_primary = safe_hex_color(
+        current_app.config.get("ACADEMY_PRIMARY_COLOR"), DEFAULT_PRIMARY_COLOR
+    )
+    default_accent = safe_hex_color(
+        current_app.config.get("ACADEMY_ACCENT_COLOR"), DEFAULT_ACCENT_COLOR
+    )
+    current_primary = safe_hex_color(
+        Setting.get_value("academy_primary_color", default_primary), default_primary
+    )
+    current_accent = safe_hex_color(
+        Setting.get_value("academy_accent_color", default_accent), default_accent
+    )
 
     if request.method == "POST":
         name = request.form.get("academy_name", "").strip()
         upload = request.files.get("logo")
         has_upload = bool(upload and upload.filename)
         remove_logo = request.form.get("remove_logo") == "on"
+        try:
+            primary_color = normalize_hex_color(
+                request.form.get("academy_primary_color", current_primary)
+            )
+            accent_color = normalize_hex_color(
+                request.form.get("academy_accent_color", current_accent)
+            )
+        except ValueError as error:
+            flash(str(error), "danger")
+            return render_template(
+                "admin/branding.html", academy_name_value=name or current_name,
+                current_logo=current_logo, primary_color=current_primary,
+                accent_color=current_accent,
+            )
 
         if not name or len(name) > 120:
             flash("Enter an academy name of 1 to 120 characters.", "danger")
+            return render_template(
+                "admin/branding.html", academy_name_value=name, current_logo=current_logo,
+                primary_color=primary_color, accent_color=accent_color,
+            )
         elif has_upload and remove_logo:
             flash("Choose a new logo or remove the current logo, not both.", "danger")
-        else:
-            try:
-                new_logo = save_image_upload(
-                    upload, current_app.config["ACADEMY_UPLOAD_FOLDER"]
-                ) if has_upload else None
-            except ValueError as error:
-                flash(str(error), "danger")
-            except OSError:
-                current_app.logger.exception("Could not save the uploaded academy logo.")
-                flash("The logo could not be saved. Check the upload folder permissions.", "danger")
-                return render_template(
-                    "admin/branding.html",
-                    academy_name_value=name,
-                    current_logo=Setting.get_value("academy_logo", ""),
-                ), 500
-            else:
-                logo_value = new_logo if has_upload else ("" if remove_logo else current_logo)
-                try:
-                    _save_setting("academy_name", name)
-                    if has_upload or remove_logo:
-                        _save_setting("academy_logo", logo_value)
-                    log_action(current_user, "updated academy branding", name)
-                    db.session.commit()
-                except SQLAlchemyError:
-                    db.session.rollback()
-                    remove_image(current_app.config["ACADEMY_UPLOAD_FOLDER"], new_logo)
-                    raise
+            return render_template(
+                "admin/branding.html", academy_name_value=name, current_logo=current_logo,
+                primary_color=primary_color, accent_color=accent_color,
+            )
 
-                if current_logo and current_logo != logo_value:
-                    remove_image(current_app.config["ACADEMY_UPLOAD_FOLDER"], current_logo)
-                flash("Academy branding updated.", "success")
-                return redirect(url_for("admin.branding_settings"))
+        try:
+            new_logo = save_image_upload(
+                upload, current_app.config["ACADEMY_UPLOAD_FOLDER"]
+            ) if has_upload else None
+        except ValueError as error:
+            flash(str(error), "danger")
+            return render_template(
+                "admin/branding.html", academy_name_value=name, current_logo=current_logo,
+                primary_color=primary_color, accent_color=accent_color,
+            )
+        except OSError:
+            current_app.logger.exception("Could not save the uploaded academy logo.")
+            flash("The logo could not be saved. Check the upload folder permissions.", "danger")
+            return render_template(
+                "admin/branding.html", academy_name_value=name, current_logo=current_logo,
+                primary_color=primary_color, accent_color=accent_color,
+            ), 500
 
-        return render_template(
-            "admin/branding.html", academy_name_value=name, current_logo=current_logo,
-        )
+        logo_value = new_logo if has_upload else ("" if remove_logo else current_logo)
+        try:
+            _save_setting("academy_name", name)
+            _save_setting("academy_primary_color", primary_color)
+            _save_setting("academy_accent_color", accent_color)
+            if has_upload or remove_logo:
+                _save_setting("academy_logo", logo_value)
+            log_action(current_user, "updated academy branding", name)
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            remove_image(current_app.config["ACADEMY_UPLOAD_FOLDER"], new_logo)
+            raise
+
+        if current_logo and current_logo != logo_value:
+            remove_image(current_app.config["ACADEMY_UPLOAD_FOLDER"], current_logo)
+        flash("Academy branding and portal colors updated.", "success")
+        return redirect(url_for("admin.branding_settings"))
 
     return render_template(
         "admin/branding.html", academy_name_value=current_name, current_logo=current_logo,
+        primary_color=current_primary, accent_color=current_accent,
     )
 
 

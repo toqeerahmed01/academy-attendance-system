@@ -25,4 +25,6 @@ class Config:
     ATTEMPT_LOCK_MINUTES = 2
     ACADEMY_LAN_SUBNET = os.environ.get("ACADEMY_LAN_SUBNET", "")
     ACADEMY_NAME = os.environ.get("ACADEMY_NAME", "Academy Management System")
+    ACADEMY_PRIMARY_COLOR = os.environ.get("ACADEMY_PRIMARY_COLOR", "#173a63")
+    ACADEMY_ACCENT_COLOR = os.environ.get("ACADEMY_ACCENT_COLOR", "#1d8a78")
     TRUST_PROXY = os.environ.get("TRUST_PROXY", "false").lower() == "true"

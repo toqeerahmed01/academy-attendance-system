@@ -190,7 +190,7 @@ Schedule exams and enter marks for enrolled students under **Exams and results**
 
 ### Academy branding and accountant access
 
-Sign in as an administrator and open **Academy branding** to set the academy name and upload a PNG, JPG, or WebP logo (up to 2 MB). The name and logo appear on portal pages, the browser tab, and verified payment receipts. If no logo is configured, the portal uses its built-in academy mark. The app stores logos and profile photos locally; the included Docker Compose setup uses a persistent volume for uploads.
+Sign in as an administrator and open **Academy branding** to set the academy name, upload a PNG, JPG, or WebP logo (up to 2 MB), and choose primary and accent colors for the portal. Use **Suggest colors from logo** to sample a palette from the academy logo, then adjust the color pickers and save. Theme colors update across the navigation, buttons, dashboard, and accessible text treatments. The name and logo appear on portal pages, the browser tab, and verified payment receipts. If no logo is configured, the portal uses its built-in academy mark. The app stores logos and profile photos locally; the included Docker Compose setup uses a persistent volume for uploads.
 
 To give an accountant access, create a staff account with the job title **Accountant**, then open **Staff → Permissions** and grant **Manage fee invoices and payment channels, verify payments, and print approved receipts**. This finance permission allows the accountant to manage fees and print receipts for verified payments. Administrators retain full access and can grant other module permissions to staff as needed.
 

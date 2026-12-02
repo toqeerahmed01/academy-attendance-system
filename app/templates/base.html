@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#173a63">
+  <meta name="theme-color" content="{{ academy_primary_color }}">
   <title>{% block title %}{{ academy_name }}{% endblock %}</title>
   {% if academy_logo %}
     {% if academy_logo.endswith('.png') %}
@@ -19,6 +19,15 @@
   {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <style>
+    :root {
+      --academy-primary: {{ academy_primary_color }};
+      --academy-accent: {{ academy_accent_color }};
+      --academy-primary-contrast: {{ academy_primary_text }};
+      --academy-primary-ink: {{ academy_primary_ink }};
+      --academy-accent-ink: {{ academy_accent_ink }};
+    }
+  </style>
 </head>
 <body>
 {% if current_user.is_authenticated %}

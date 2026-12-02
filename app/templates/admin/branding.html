@@ -4,7 +4,7 @@
 <div class="mb-4">
   <p class="eyebrow mb-1">Administration</p>
   <h1 class="h3 mb-1">Academy branding</h1>
-  <p class="text-muted mb-0">Set the name and logo shown across the portal and payment receipts.</p>
+  <p class="text-muted mb-0">Set your academy name, logo, and the colors used throughout the portal.</p>
 </div>
 <div class="card"><div class="card-body p-4">
   <form method="post" enctype="multipart/form-data" class="row g-4">
@@ -19,18 +19,57 @@
       <input class="form-control" id="logo" name="logo" type="file" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
       <div class="form-text">Use a PNG, JPG, or WebP image no larger than 2 MB.</div>
     </div>
-    {% if current_logo %}
     <div class="col-12 d-flex flex-wrap align-items-center gap-3">
-      <img class="academy-logo border" src="{{ url_for('admin.academy_logo', filename=current_logo) }}" alt="Current academy logo">
+      <img
+        class="branding-logo-preview"
+        id="logo-preview"
+        {% if current_logo %}src="{{ url_for('admin.academy_logo', filename=current_logo) }}"{% else %}hidden{% endif %}
+        alt="Academy logo preview"
+      >
+      {% if current_logo %}
       <label class="form-check">
         <input class="form-check-input" type="checkbox" name="remove_logo" id="remove_logo">
         <span class="form-check-label" for="remove_logo">Remove current logo</span>
       </label>
+      {% endif %}
     </div>
-    {% endif %}
+    <div class="col-12">
+      <div class="branding-palette-panel">
+        <div>
+          <p class="eyebrow mb-1">Portal appearance</p>
+          <h2 class="h5 mb-1">Academy color palette</h2>
+          <p class="text-muted small mb-0">Choose colors that match your logo, or suggest a palette from the uploaded logo.</p>
+        </div>
+        <div class="row g-3 mt-1">
+          <div class="col-sm-6">
+            <label class="form-label fw-semibold" for="academy_primary_color">Primary color</label>
+            <div class="input-group">
+              <input class="form-control form-control-color" type="color" id="academy_primary_color" name="academy_primary_color" value="{{ primary_color }}" required>
+              <span class="input-group-text color-value" data-color-for="academy_primary_color">{{ primary_color }}</span>
+            </div>
+            <div class="form-text">Used for the navigation bar, buttons, and dashboard highlights.</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label fw-semibold" for="academy_accent_color">Accent color</label>
+            <div class="input-group">
+              <input class="form-control form-control-color" type="color" id="academy_accent_color" name="academy_accent_color" value="{{ accent_color }}" required>
+              <span class="input-group-text color-value" data-color-for="academy_accent_color">{{ accent_color }}</span>
+            </div>
+            <div class="form-text">Used for labels, focus rings, and supporting dashboard details.</div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+          <button class="btn btn-outline-primary btn-sm" type="button" id="suggest-logo-colors" {% if not current_logo %}disabled{% endif %}>Suggest colors from logo</button>
+          <span class="small text-muted" id="logo-color-message" aria-live="polite"></span>
+        </div>
+      </div>
+    </div>
     <div class="col-12">
       <button class="btn btn-primary">Save branding</button>
     </div>
   </form>
 </div></div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/branding.js') }}"></script>
 {% endblock %}

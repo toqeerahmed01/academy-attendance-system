@@ -299,21 +299,42 @@ def test_admin_can_update_academy_branding_and_upload_logo(client, app):
     assert b"Welcome back, Admin" in response.data
     assert b"Quick actions" in response.data
     assert client.get("/static/favicon.svg").mimetype == "image/svg+xml"
+    response = client.get("/admin/settings/branding")
+    assert b"academy_primary_color" in response.data
+    assert b"academy_accent_color" in response.data
+    assert b"Suggest colors from logo" in response.data
 
     response = client.post("/admin/settings/branding", data={
         "academy_name": "Silver Oak Academy",
+        "academy_primary_color": "#34495e",
+        "academy_accent_color": "#218c74",
         "logo": (BytesIO(image), "academy-logo.png"),
     }, content_type="multipart/form-data")
     assert response.status_code == 302
     with app.app_context():
         logo_name = Setting.get_value("academy_logo")
         assert Setting.get_value("academy_name") == "Silver Oak Academy"
+        assert Setting.get_value("academy_primary_color") == "#34495e"
+        assert Setting.get_value("academy_accent_color") == "#218c74"
         assert len(logo_name) == 36 and logo_name.endswith(".png")
     response = client.get("/admin/")
     assert b"Silver Oak Academy" in response.data
     assert f'href="/admin/branding/logo/{logo_name}"'.encode() in response.data
     assert b"dashboard-brand-logo" in response.data
+    assert b"--academy-primary: #34495e" in response.data
+    assert b"--academy-accent: #218c74" in response.data
+    assert b"metric-progress" in response.data
     assert client.get(f"/admin/branding/logo/{logo_name}").data == image
+
+    response = client.post("/admin/settings/branding", data={
+        "academy_name": "Invalid change",
+        "academy_primary_color": "red; color: black",
+        "academy_accent_color": "#218c74",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        assert Setting.get_value("academy_name") == "Silver Oak Academy"
+        assert Setting.get_value("academy_primary_color") == "#34495e"
 
     response = client.post("/admin/settings/branding", data={
         "academy_name": "Invalid change",
