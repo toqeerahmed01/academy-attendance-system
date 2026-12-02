@@ -294,6 +294,11 @@ def test_admin_can_update_academy_branding_and_upload_logo(client, app):
         db.session.add(admin)
         db.session.commit()
     client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.get("/admin/")
+    assert b'href="/static/favicon.svg"' in response.data
+    assert b"Welcome back, Admin" in response.data
+    assert b"Quick actions" in response.data
+    assert client.get("/static/favicon.svg").mimetype == "image/svg+xml"
 
     response = client.post("/admin/settings/branding", data={
         "academy_name": "Silver Oak Academy",
@@ -306,6 +311,8 @@ def test_admin_can_update_academy_branding_and_upload_logo(client, app):
         assert len(logo_name) == 36 and logo_name.endswith(".png")
     response = client.get("/admin/")
     assert b"Silver Oak Academy" in response.data
+    assert f'href="/admin/branding/logo/{logo_name}"'.encode() in response.data
+    assert b"dashboard-brand-logo" in response.data
     assert client.get(f"/admin/branding/logo/{logo_name}").data == image
 
     response = client.post("/admin/settings/branding", data={

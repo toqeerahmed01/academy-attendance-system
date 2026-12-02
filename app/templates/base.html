@@ -3,7 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173a63">
   <title>{% block title %}{{ academy_name }}{% endblock %}</title>
+  {% if academy_logo %}
+    {% if academy_logo.endswith('.png') %}
+      {% set favicon_type = 'image/png' %}
+    {% elif academy_logo.endswith('.webp') %}
+      {% set favicon_type = 'image/webp' %}
+    {% else %}
+      {% set favicon_type = 'image/jpeg' %}
+    {% endif %}
+    <link rel="icon" type="{{ favicon_type }}" href="{{ url_for('admin.academy_logo', filename=academy_logo) }}">
+  {% else %}
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+  {% endif %}
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>

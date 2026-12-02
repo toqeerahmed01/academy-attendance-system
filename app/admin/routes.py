@@ -254,7 +254,8 @@ def dashboard():
     can_manage_exams = current_user.role == "admin" or current_user.has_permission("manage_exams")
     can_manage_parents = current_user.role == "admin" or current_user.has_permission("manage_parents")
     return render_template("admin/dashboard.html", students=students, teachers=teachers,
-                           classes=classes, percentage=percentage,
+                           classes=classes, percentage=percentage, attendance_count=len(records),
+                           today_label=today.strftime("%A, %B %d, %Y"),
                            invoice_count=FeeInvoice.query.count() if can_manage_finance else None,
                            exam_count=Exam.query.count() if can_manage_exams else None,
                            parent_count=User.query.filter_by(role="parent").count() if can_manage_parents else None,

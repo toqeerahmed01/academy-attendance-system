@@ -1,35 +1,124 @@
 {% extends "base.html" %}
 {% block title %}Admin dashboard{% endblock %}
 {% block content %}
-<div class="dashboard-heading">
-  <div><p class="eyebrow mb-1">Academy overview</p><h1 class="h2 mb-0">{{ academy_name }}</h1></div>
-  {% if current_user.role == 'admin' %}
-  <a class="btn btn-outline-primary" href="{{ url_for('admin.branding_settings') }}">Edit academy branding</a>
-  {% endif %}
+<section class="dashboard-hero mb-4">
+  <div class="dashboard-hero-main">
+    {% if academy_logo %}
+    <img class="dashboard-brand-logo" src="{{ url_for('admin.academy_logo', filename=academy_logo) }}" alt="">
+    {% else %}
+    <span class="dashboard-brand-mark" aria-hidden="true">{{ academy_name[:1]|upper }}</span>
+    {% endif %}
+    <div>
+      <p class="eyebrow mb-1">Academy overview</p>
+      <h1 class="dashboard-welcome">Welcome back, {{ current_user.name }}</h1>
+      <p class="dashboard-subtitle mb-0">{{ academy_name }} · Your daily operations at a glance.</p>
+    </div>
+  </div>
+  <div class="dashboard-hero-side">
+    <span class="dashboard-live"><span aria-hidden="true"></span>Live overview</span>
+    <span class="dashboard-date">{{ today_label }}</span>
+    {% if current_user.role == 'admin' %}
+    <a class="btn btn-primary btn-sm" href="{{ url_for('admin.branding_settings') }}">Academy settings</a>
+    {% endif %}
+  </div>
+</section>
+
+<div class="dashboard-section-heading">
+  <div><p class="eyebrow mb-1">Key metrics</p><h2 class="h5 mb-0">Academy at a glance</h2></div>
+  <span class="small text-muted">Current system totals</span>
 </div>
 <div class="row g-3">
-  {% for title, value in [('Students', students), ('Teachers', teachers), ('Classes', classes), ("Today's attendance", percentage|string + '%')] %}
-  <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body">
-    <div class="text-muted">{{ title }}</div><div class="display-6 fw-semibold">{{ value }}</div>
-  </div></div></div>
+  {% for title, value, code, tone, note in [
+    ('Students', students, 'ST', 'blue', 'Student profiles in the academy'),
+    ('Teachers', teachers, 'TE', 'teal', 'Teacher profiles in the academy'),
+    ('Classes', classes, 'CL', 'violet', 'Classes set up for learning'),
+    ("Today's attendance", percentage|string + '%', 'AT', 'amber', attendance_count|string + ' attendance records today')
+  ] %}
+  <div class="col-6 col-xl-3">
+    <article class="card metric-card metric-tone-{{ tone }} h-100">
+      <div class="card-body">
+        <div class="metric-card-top"><span class="metric-icon" aria-hidden="true">{{ code }}</span><span class="metric-period">Overview</span></div>
+        <div class="metric-title">{{ title }}</div>
+        <div class="metric-value">{{ value }}</div>
+        <div class="metric-note">{{ note }}</div>
+      </div>
+    </article>
+  </div>
   {% endfor %}
-  {% for title, value in [('Invoices', invoice_count), ('Exams', exam_count), ('Parent accounts', parent_count), ('Announcements', announcement_count)] %}
+  {% for title, value, code, tone, note in [
+    ('Invoices', invoice_count, 'FN', 'green', 'Fee invoices issued'),
+    ('Exams', exam_count, 'EX', 'blue', 'Exam schedules created'),
+    ('Parent accounts', parent_count, 'PA', 'violet', 'Family portal accounts'),
+    ('Announcements', announcement_count, 'AN', 'teal', 'Academy notices configured')
+  ] %}
     {% if value is not none %}
-    <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body">
-      <div class="text-muted">{{ title }}</div><div class="display-6 fw-semibold">{{ value }}</div>
-    </div></div></div>
+    <div class="col-6 col-xl-3">
+      <article class="card metric-card metric-tone-{{ tone }} h-100">
+        <div class="card-body">
+          <div class="metric-card-top"><span class="metric-icon" aria-hidden="true">{{ code }}</span><span class="metric-period">Overview</span></div>
+          <div class="metric-title">{{ title }}</div>
+          <div class="metric-value">{{ value }}</div>
+          <div class="metric-note">{{ note }}</div>
+        </div>
+      </article>
+    </div>
     {% endif %}
   {% endfor %}
 </div>
-<div class="card mt-4"><div class="card-body">
-  <h2 class="h5 mb-3">Quick actions</h2>
-  <div class="d-flex flex-wrap gap-2">
-    <a class="btn btn-primary" href="{{ url_for('admin.manage', entity='students') }}">Manage students</a>
-    <a class="btn btn-outline-primary" href="{{ url_for('admin.manage', entity='teachers') }}">Manage teachers</a>
-    <a class="btn btn-outline-primary" href="{{ url_for('admin.reports') }}">Open reports</a>
-    <a class="btn btn-outline-primary" href="{{ url_for('academic.fees') }}">Manage fees</a>
-    <a class="btn btn-outline-primary" href="{{ url_for('academic.exams') }}">Exams and results</a>
-    <a class="btn btn-outline-primary" href="{{ url_for('academic.timetable') }}">Timetable</a>
+<section class="card dashboard-actions-card mt-4">
+  <div class="card-body">
+    <div class="dashboard-section-heading">
+      <div><p class="eyebrow mb-1">Get things done</p><h2 class="h5 mb-0">Quick actions</h2></div>
+      <span class="small text-muted">Shortcuts to your workspace</span>
+    </div>
+    <div class="dashboard-actions-grid">
+      {% if current_user.role == 'admin' or current_user.has_permission('manage_students') %}
+      <a class="dashboard-action" href="{{ url_for('admin.manage', entity='students') }}">
+        <span class="dashboard-action-icon tone-blue" aria-hidden="true">ST</span>
+        <span class="dashboard-action-copy"><strong>Manage students</strong><small>Profiles and enrollments</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
+      {% if current_user.role == 'admin' or current_user.has_permission('manage_teachers') %}
+      <a class="dashboard-action" href="{{ url_for('admin.manage', entity='teachers') }}">
+        <span class="dashboard-action-icon tone-teal" aria-hidden="true">TE</span>
+        <span class="dashboard-action-copy"><strong>Manage teachers</strong><small>Staffing and class assignments</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
+      <a class="dashboard-action" href="{{ url_for('admin.reports') }}">
+        <span class="dashboard-action-icon tone-violet" aria-hidden="true">RP</span>
+        <span class="dashboard-action-copy"><strong>Attendance reports</strong><small>Review daily attendance</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% if current_user.role == 'admin' or current_user.has_permission('manage_finance') %}
+      <a class="dashboard-action" href="{{ url_for('academic.fees') }}">
+        <span class="dashboard-action-icon tone-green" aria-hidden="true">FN</span>
+        <span class="dashboard-action-copy"><strong>Fees and payments</strong><small>Invoices, channels, receipts</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
+      {% if current_user.role == 'admin' or current_user.has_permission('manage_exams') %}
+      <a class="dashboard-action" href="{{ url_for('academic.exams') }}">
+        <span class="dashboard-action-icon tone-amber" aria-hidden="true">EX</span>
+        <span class="dashboard-action-copy"><strong>Exams and results</strong><small>Plan assessments and marks</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
+      {% if current_user.role == 'admin' or current_user.has_permission('manage_timetable') %}
+      <a class="dashboard-action" href="{{ url_for('academic.timetable') }}">
+        <span class="dashboard-action-icon tone-blue" aria-hidden="true">TT</span>
+        <span class="dashboard-action-copy"><strong>Timetable</strong><small>Manage class schedules</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
+      {% if current_user.role == 'admin' or current_user.has_permission('manage_classes') %}
+      <a class="dashboard-action" href="{{ url_for('admin.manage', entity='classes') }}">
+        <span class="dashboard-action-icon tone-violet" aria-hidden="true">CL</span>
+        <span class="dashboard-action-copy"><strong>Class setup</strong><small>Classes, subjects, and batches</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
+      {% if current_user.role == 'admin' %}
+      <a class="dashboard-action" href="{{ url_for('admin.branding_settings') }}">
+        <span class="dashboard-action-icon tone-amber" aria-hidden="true">BR</span>
+        <span class="dashboard-action-copy"><strong>Academy branding</strong><small>Name and browser-tab logo</small></span><span class="dashboard-action-arrow" aria-hidden="true">→</span>
+      </a>
+      {% endif %}
+    </div>
   </div>
-</div></div>
+</section>
 {% endblock %}

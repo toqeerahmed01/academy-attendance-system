@@ -7,7 +7,7 @@ A Flask academic management portal with attendance, fee tracking, examinations, 
 ## Features
 
 - Admin, teacher, student, and permission-scoped staff accounts; new self-registered accounts require a unique email address and can sign in with email or username.
-- Academy name and logo configurable by an administrator, with academy branding across sign-in, navigation, and printable payment receipts.
+- Academy name and logo configurable by an administrator, with academy branding across sign-in, navigation, browser tab/favicon, and printable payment receipts.
 - Every signed-in role can change its own password from the **Change password** link; regular changes require the current password, while first-login/reset changes require a new password.
 - Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, late status, and absent marking when sessions close or expire.
 - Attendance reports with date/class/student filters, CSV/PDF exports, attendance overrides with reasons, and audit history.
@@ -186,7 +186,7 @@ Schedule exams and enter marks for enrolled students under **Exams and results**
 
 ### Academy branding and accountant access
 
-Sign in as an administrator and open **Academy branding** to set the academy name and upload a PNG, JPG, or WebP logo (up to 2 MB). The name and logo appear on portal pages and verified payment receipts. The app stores logos and profile photos locally; the included Docker Compose setup uses a persistent volume for uploads.
+Sign in as an administrator and open **Academy branding** to set the academy name and upload a PNG, JPG, or WebP logo (up to 2 MB). The name and logo appear on portal pages, the browser tab, and verified payment receipts. If no logo is configured, the portal uses its built-in academy mark. The app stores logos and profile photos locally; the included Docker Compose setup uses a persistent volume for uploads.
 
 To give an accountant access, create a staff account with the job title **Accountant**, then open **Staff → Permissions** and grant **Manage fee invoices and payment channels, verify payments, and print approved receipts**. This finance permission allows the accountant to manage fees and print receipts for verified payments. Administrators retain full access and can grant other module permissions to staff as needed.
 
