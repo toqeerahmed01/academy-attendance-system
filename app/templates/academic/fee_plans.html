@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Fee plans{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h3 mb-1">Fee plans</h1><p class="text-muted mb-0">Automate monthly class tuition and exam charges.</p></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('academic.fees') }}">Back to fee management</a>
+</div>
+<div class="alert alert-info">Monthly invoices are created once the selected due day arrives. Exam fees are created for students enrolled in that exam. Changes affect future invoices only.</div>
+<div class="card mb-4"><div class="card-body">
+  <h2 class="h5">Create fee plan</h2>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4">
+      <label class="form-label" for="fee_type">Plan type</label>
+      <select class="form-select" id="fee_type" name="fee_type" required>
+        <option value="monthly">Monthly class tuition</option>
+        <option value="exam">One-time exam fee</option>
+      </select>
+    </div>
+    <div class="col-md-8">
+      <label class="form-label" for="title">Description</label>
+      <input class="form-control" id="title" name="title" maxlength="160" placeholder="Monthly tuition" required>
+    </div>
+    <div class="col-md-4" id="monthly-plan-fields">
+      <label class="form-label" for="class_id">Class</label>
+      <select class="form-select" id="class_id" name="class_id">
+        <option value="">Choose class</option>
+        {% for academy_class in classes %}<option value="{{ academy_class.id }}">{{ academy_class.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4" id="exam-plan-fields">
+      <label class="form-label" for="exam_id">Exam</label>
+      <select class="form-select" id="exam_id" name="exam_id">
+        <option value="">Choose exam</option>
+        {% for exam in exams %}<option value="{{ exam.id }}">{{ exam.title }} · {{ exam.academy_class.name }} · {{ exam.exam_date }}</option>{% endfor %}
+      </select>
+      {% if not exams %}<div class="form-text">Schedule an upcoming exam before creating an exam fee.</div>{% endif %}
+    </div>
+    <div class="col-md-2">
+      <label class="form-label" for="amount">Amount</label>
+      <input class="form-control" id="amount" name="amount" type="number" min="0.01" step="0.01" required>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label" for="currency">Currency</label>
+      <input class="form-control text-uppercase" id="currency" name="currency" maxlength="3" placeholder="USD" required>
+    </div>
+    <div class="col-md-3" id="due-day-field">
+      <label class="form-label" for="due_day">Monthly due day</label>
+      <input class="form-control" id="due_day" name="due_day" type="number" min="1" max="28" value="1">
+      <div class="form-text">Defaults to the 1st of each month.</div>
+    </div>
+    <div class="col-12"><button class="btn btn-primary">Create plan</button></div>
+  </form>
+</div></div>
+
+<h2 class="h5">Existing fee plans</h2>
+<div class="table-responsive card"><table class="table table-hover mb-0 mobile-stack-table">
+  <thead><tr><th>Description</th><th>Plan</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
+  <tbody>{% for plan in plans %}
+  <tr>
+    <td data-label="Description">{{ plan.title }}</td>
+    <td data-label="Plan">
+      {% if plan.fee_type == 'monthly' %}Monthly · {{ plan.academy_class.name }} · due day {{ plan.due_day }}
+      {% else %}Exam · {{ plan.exam.title }} · {{ plan.exam.exam_date }}{% endif %}
+    </td>
+    <td data-label="Amount">{{ plan.amount }} {{ plan.currency }}</td>
+    <td data-label="Status">{{ 'Active' if plan.is_active else 'Paused' }}</td>
+    <td data-label="Actions"><div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.edit_fee_plan', plan_id=plan.id) }}">Edit</a>
+      <form method="post" action="{{ url_for('academic.toggle_fee_plan', plan_id=plan.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-sm btn-outline-secondary">{{ 'Pause' if plan.is_active else 'Resume' }}</button>
+      </form>
+      <form method="post" action="{{ url_for('academic.delete_fee_plan', plan_id=plan.id) }}" onsubmit="return confirm('Delete this plan? Existing invoices and receipts will remain.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-sm btn-outline-danger">Delete plan</button>
+      </form>
+    </div></td>
+  </tr>
+  {% else %}<tr><td colspan="5" class="text-center text-muted py-4">No fee plans yet.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const feeType = document.getElementById("fee_type");
+  const monthlyFields = document.getElementById("monthly-plan-fields");
+  const examFields = document.getElementById("exam-plan-fields");
+  const dueDayField = document.getElementById("due-day-field");
+  const classSelect = document.getElementById("class_id");
+  const examSelect = document.getElementById("exam_id");
+  const dueDay = document.getElementById("due_day");
+  function updatePlanFields() {
+    const monthly = feeType.value === "monthly";
+    monthlyFields.hidden = !monthly;
+    examFields.hidden = monthly;
+    dueDayField.hidden = !monthly;
+    classSelect.disabled = !monthly;
+    classSelect.required = monthly;
+    examSelect.disabled = monthly;
+    examSelect.required = !monthly;
+    dueDay.disabled = !monthly;
+    dueDay.required = monthly;
+  }
+  feeType.addEventListener("change", updatePlanFields);
+  updatePlanFields();
+</script>
+{% endblock %}

@@ -5,6 +5,7 @@
   <div class="card-body p-4 p-md-5">
     <h1 class="h3 mb-1">Sign in</h1>
     <p class="text-muted mb-4">Use the account provided by your academy.</p>
+    <div class="alert alert-light border small">Parents and guardians use this same sign-in form with the account created by the academy.</div>
     <form method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label class="form-label" for="username">Email or username</label>
@@ -15,11 +16,12 @@
     </form>
     <hr class="my-4">
     <p class="mb-2">New to the academy?</p>
-    <div class="d-flex gap-2">
-      <a class="btn btn-outline-primary flex-fill" href="{{ url_for('auth.register', role='student') }}">Student sign up</a>
-      <a class="btn btn-outline-primary flex-fill" href="{{ url_for('auth.register', role='teacher') }}">Teacher sign up</a>
+    <div class="d-grid gap-2">
+      <a class="btn btn-outline-primary" href="{{ url_for('auth.register', role='student') }}">Student sign up</a>
+      <a class="btn btn-outline-primary" href="{{ url_for('auth.register', role='teacher') }}">Teacher sign up</a>
+      <a class="btn btn-outline-primary" href="{{ url_for('auth.register', role='staff') }}">Staff sign up</a>
     </div>
-    <a class="btn btn-outline-primary w-100 mt-2" href="{{ url_for('auth.register', role='staff') }}">Staff sign up</a>
+    <p class="small text-muted mt-3 mb-0"><a href="{{ url_for('auth.home') }}">Back to {{ academy_name }} home</a></p>
   </div>
 </div>
 {% endblock %}

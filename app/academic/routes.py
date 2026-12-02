@@ -1,6 +1,6 @@
 """Finance, examinations, timetables, parent access, and announcements."""
 
-from datetime import date, time
+from datetime import date, time, timedelta
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 
@@ -11,15 +11,18 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db, utcnow
 from app.academic import bp
+from app.fee_billing import generate_due_fee_plan_invoices, invoice_status as _invoice_status
+from app.fee_billing import invoice_totals as _invoice_totals
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, Enrollment, Exam, ExamResult,
-    FeeInvoice, FeePayment, PaymentChannel, Student, Subject, Teacher,
-    TimetableEntry, User, log_action,
+    FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, PaymentChannel,
+    Student, Subject, Teacher, TimetableEntry, User, log_action,
 )
 from app.security import parent_required, permission_required
 
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 ANNOUNCEMENT_AUDIENCES = ("all", "student", "teacher", "parent", "staff")
+CASH_CHANNEL_NAME = "Cash received at academy"
 
 
 def _decimal_value(raw, label):
@@ -40,29 +43,6 @@ def _amount(raw, label):
     if not value.is_finite() or value <= 0 or value >= Decimal("100000000"):
         raise ValueError(f"{label.capitalize()} must be greater than zero.")
     return value
-
-
-def _invoice_totals(invoice):
-    paid = sum(
-        (payment.amount for payment in invoice.payments if payment.status == "paid"),
-        Decimal("0.00"),
-    )
-    pending = sum(
-        (payment.amount for payment in invoice.payments if payment.status == "pending"),
-        Decimal("0.00"),
-    )
-    return paid, pending, max(invoice.amount - paid - pending, Decimal("0.00"))
-
-
-def _invoice_status(invoice):
-    paid, pending, _outstanding = _invoice_totals(invoice)
-    if paid >= invoice.amount:
-        return "Paid"
-    if pending:
-        return "Payment review"
-    if invoice.due_date and invoice.due_date < utcnow().date():
-        return "Overdue"
-    return "Part-paid" if paid else "Unpaid"
 
 
 def _student_for_user(user):
@@ -88,6 +68,78 @@ def _student_ids_for_user(user):
     return []
 
 
+def _currency_value(raw):
+    currency = (raw or "").strip().upper()
+    if len(currency) != 3 or not currency.isascii() or not currency.isalpha():
+        raise ValueError("Enter a three-letter currency code, such as USD.")
+    return currency
+
+
+def _cash_channel():
+    channel = PaymentChannel.query.filter_by(name=CASH_CHANNEL_NAME).first()
+    if channel:
+        return channel
+    channel = PaymentChannel(
+        name=CASH_CHANNEL_NAME,
+        instructions="Recorded by academy finance staff when cash is received in person.",
+    )
+    try:
+        with db.session.begin_nested():
+            db.session.add(channel)
+            db.session.flush()
+    except IntegrityError:
+        channel = PaymentChannel.query.filter_by(name=CASH_CHANNEL_NAME).first()
+        if channel is None:
+            raise
+    return channel
+
+
+def _fee_plan_values(form):
+    title = form.get("title", "").strip()
+    fee_type = form.get("fee_type", "").strip()
+    amount = _amount(form.get("amount", ""), "fee amount")
+    currency = _currency_value(form.get("currency", ""))
+    if not title or len(title) > 160:
+        raise ValueError("Enter a fee description of at most 160 characters.")
+
+    if fee_type == "monthly":
+        class_id = form.get("class_id", type=int)
+        academy_class = db.session.get(AcademyClass, class_id) if class_id else None
+        due_day_raw = form.get("due_day", "").strip()
+        try:
+            due_day = int(due_day_raw)
+        except ValueError:
+            raise ValueError("Enter a monthly due day from 1 to 28.") from None
+        if not academy_class:
+            raise ValueError("Choose a valid class.")
+        if not 1 <= due_day <= 28:
+            raise ValueError("The monthly due day must be between 1 and 28.")
+        return {
+            "title": title, "fee_type": fee_type, "class_id": academy_class.id,
+            "exam_id": None, "amount": amount, "currency": currency, "due_day": due_day,
+        }
+
+    if fee_type == "exam":
+        exam_id = form.get("exam_id", type=int)
+        exam = db.session.get(Exam, exam_id) if exam_id else None
+        if not exam:
+            raise ValueError("Choose a valid exam.")
+        return {
+            "title": title, "fee_type": fee_type, "class_id": exam.class_id,
+            "exam_id": exam.id, "amount": amount, "currency": currency, "due_day": None,
+        }
+
+    raise ValueError("Choose monthly tuition or an exam fee.")
+
+
+def _fee_plan_values_valid_for_update(plan, values):
+    if plan.invoice_links:
+        identity_fields = ("fee_type", "class_id", "exam_id")
+        if any(getattr(plan, field) != values[field] for field in identity_fields):
+            raise ValueError("A fee plan with issued invoices cannot change its type, class, or exam.")
+    return values
+
+
 @bp.route("/fees", methods=["GET", "POST"])
 @permission_required("manage_finance")
 def fees():
@@ -96,15 +148,13 @@ def fees():
             student_id = request.form.get("student_id", type=int)
             student = db.session.get(Student, student_id) if student_id else None
             title = request.form.get("title", "").strip()
-            currency = request.form.get("currency", "").strip().upper()
+            currency = _currency_value(request.form.get("currency", ""))
             due_date_raw = request.form.get("due_date", "").strip()
             amount = _amount(request.form.get("amount", ""), "invoice amount")
             if not student:
                 raise ValueError("Choose a valid student.")
             if not title or len(title) > 160:
                 raise ValueError("Enter an invoice title of at most 160 characters.")
-            if len(currency) != 3 or not currency.isascii() or not currency.isalpha():
-                raise ValueError("Enter a three-letter currency code, such as USD.")
             due_date = date.fromisoformat(due_date_raw) if due_date_raw else None
             invoice = FeeInvoice(
                 invoice_number=f"INV-{uuid4().hex[:12].upper()}",
@@ -126,6 +176,8 @@ def fees():
             db.session.rollback()
             flash("The invoice could not be saved because a record conflicts.", "danger")
 
+    generate_due_fee_plan_invoices()
+    db.session.commit()
     invoices = FeeInvoice.query.order_by(FeeInvoice.created_at.desc()).limit(200).all()
     students = Student.query.join(User).order_by(User.name).all()
     payments = FeePayment.query.filter_by(status="pending").order_by(FeePayment.created_at).all()
@@ -135,8 +187,149 @@ def fees():
     return render_template(
         "academic/fees.html", invoices=invoices, students=students, payments=payments,
         confirmed_payments=confirmed_payments,
-        invoice_status=_invoice_status,
+        invoice_status=_invoice_status, invoice_totals=_invoice_totals,
+        cash_tokens={invoice.id: uuid4().hex for invoice in invoices},
     )
+
+
+@bp.route("/fee-plans", methods=["GET", "POST"])
+@permission_required("manage_finance")
+def fee_plans():
+    if request.method == "POST":
+        try:
+            values = _fee_plan_values(request.form)
+            plan = FeePlan(**values, created_by=current_user)
+            db.session.add(plan)
+            log_action(current_user, "created fee plan", f"type={plan.fee_type}, title={plan.title}")
+            db.session.commit()
+            flash("Fee plan created.", "success")
+            return redirect(url_for("academic.fee_plans"))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+        except IntegrityError:
+            db.session.rollback()
+            flash("The fee plan could not be saved because a record conflicts.", "danger")
+
+    plans = FeePlan.query.order_by(FeePlan.created_at.desc()).all()
+    classes = AcademyClass.query.order_by(AcademyClass.name).all()
+    exams = Exam.query.filter(Exam.exam_date >= utcnow().date()).order_by(
+        Exam.exam_date, Exam.title
+    ).all()
+    return render_template("academic/fee_plans.html", plans=plans, classes=classes, exams=exams)
+
+
+@bp.post("/fee-plans/<int:plan_id>/update")
+@permission_required("manage_finance")
+def update_fee_plan(plan_id):
+    plan = db.session.get(FeePlan, plan_id)
+    if plan is None:
+        abort(404)
+    try:
+        values = _fee_plan_values_valid_for_update(plan, _fee_plan_values(request.form))
+        for field, value in values.items():
+            setattr(plan, field, value)
+        log_action(current_user, "updated fee plan", f"plan={plan.id}")
+        db.session.commit()
+        flash("Fee plan updated. Previously issued invoices were left unchanged.", "success")
+    except ValueError as error:
+        db.session.rollback()
+        flash(str(error), "danger")
+    except IntegrityError:
+        db.session.rollback()
+        flash("The fee plan could not be updated because a record conflicts.", "danger")
+    return redirect(url_for("academic.fee_plans"))
+
+
+@bp.get("/fee-plans/<int:plan_id>/edit")
+@permission_required("manage_finance")
+def edit_fee_plan(plan_id):
+    plan = db.session.get(FeePlan, plan_id)
+    if plan is None:
+        abort(404)
+    classes = AcademyClass.query.order_by(AcademyClass.name).all()
+    exams = Exam.query.filter(
+        (Exam.exam_date >= utcnow().date()) | (Exam.id == plan.exam_id)
+    ).order_by(Exam.exam_date, Exam.title).all()
+    return render_template(
+        "academic/edit_fee_plan.html", plan=plan, classes=classes, exams=exams
+    )
+
+
+@bp.post("/fee-plans/<int:plan_id>/toggle")
+@permission_required("manage_finance")
+def toggle_fee_plan(plan_id):
+    plan = db.session.get(FeePlan, plan_id)
+    if plan is None:
+        abort(404)
+    plan.is_active = not plan.is_active
+    log_action(current_user, "changed fee plan state", f"plan={plan.id}, active={plan.is_active}")
+    db.session.commit()
+    flash("Fee plan status updated.", "success")
+    return redirect(url_for("academic.fee_plans"))
+
+
+@bp.post("/fee-plans/<int:plan_id>/delete")
+@permission_required("manage_finance")
+def delete_fee_plan(plan_id):
+    plan = db.session.get(FeePlan, plan_id)
+    if plan is None:
+        abort(404)
+    plan_title = plan.title
+    db.session.delete(plan)
+    log_action(current_user, "deleted fee plan", f"plan={plan.id}, title={plan_title}")
+    db.session.commit()
+    flash("Fee plan deleted. Existing invoices and receipts were preserved.", "success")
+    return redirect(url_for("academic.fee_plans"))
+
+
+@bp.route("/invoices/<int:invoice_id>/edit", methods=["GET", "POST"])
+@permission_required("manage_finance")
+def edit_invoice(invoice_id):
+    invoice = FeeInvoice.query.filter_by(id=invoice_id).with_for_update().first_or_404()
+    if invoice.payments:
+        flash("Invoices with payment history cannot be edited.", "danger")
+        return redirect(url_for("academic.fees"))
+    if request.method == "POST":
+        try:
+            title = request.form.get("title", "").strip()
+            amount = _amount(request.form.get("amount", ""), "invoice amount")
+            currency = _currency_value(request.form.get("currency", ""))
+            due_date_raw = request.form.get("due_date", "").strip()
+            if not title or len(title) > 160:
+                raise ValueError("Enter a description of at most 160 characters.")
+            invoice.title = title
+            invoice.amount = amount
+            invoice.currency = currency
+            invoice.due_date = date.fromisoformat(due_date_raw) if due_date_raw else None
+            log_action(current_user, "updated fee invoice", f"invoice={invoice.id}")
+            db.session.commit()
+            flash("Invoice updated.", "success")
+            return redirect(url_for("academic.fees"))
+        except (ValueError, InvalidOperation) as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+    return render_template("academic/edit_invoice.html", invoice=invoice)
+
+
+@bp.post("/invoices/<int:invoice_id>/delete")
+@permission_required("manage_finance")
+def delete_invoice(invoice_id):
+    invoice = FeeInvoice.query.filter_by(id=invoice_id).with_for_update().first_or_404()
+    if invoice.payments:
+        flash("Invoices with payment history cannot be deleted.", "danger")
+        return redirect(url_for("academic.fees"))
+    plan_link = invoice.plan_link
+    if plan_link:
+        plan_link.invoice = None
+        plan_link.is_dismissed = True
+        db.session.flush()
+    invoice_number = invoice.invoice_number
+    db.session.delete(invoice)
+    log_action(current_user, "deleted fee invoice", invoice_number)
+    db.session.commit()
+    flash("Invoice deleted. Payment history is never removed.", "success")
+    return redirect(url_for("academic.fees"))
 
 
 @bp.route("/payment-channels", methods=["GET", "POST"])
@@ -147,7 +340,7 @@ def payment_channels():
         channel_id = request.form.get("channel_id", type=int)
         channel = db.session.get(PaymentChannel, channel_id) if action == "toggle" and channel_id else None
         if action == "toggle":
-            if not channel:
+            if not channel or channel.name == CASH_CHANNEL_NAME:
                 abort(404)
             channel.is_active = not channel.is_active
             log_action(current_user, "changed payment channel state", f"channel={channel.id}, active={channel.is_active}")
@@ -159,6 +352,8 @@ def payment_channels():
         instructions = request.form.get("instructions", "").strip()
         if not name or len(name) > 80 or not instructions or len(instructions) > 1000:
             flash("Enter a channel name and payment instructions (up to 1,000 characters).", "danger")
+        elif name.casefold() == CASH_CHANNEL_NAME.casefold():
+            flash("That channel name is reserved for cash payments recorded by finance staff.", "danger")
         else:
             db.session.add(PaymentChannel(name=name, instructions=instructions))
             log_action(current_user, "created payment channel", name)
@@ -169,7 +364,9 @@ def payment_channels():
             except IntegrityError:
                 db.session.rollback()
                 flash("A payment channel with that name already exists.", "danger")
-    channels = PaymentChannel.query.order_by(PaymentChannel.name).all()
+    channels = PaymentChannel.query.filter(PaymentChannel.name != CASH_CHANNEL_NAME).order_by(
+        PaymentChannel.name
+    ).all()
     edit_channel_id = request.args.get("edit", type=int)
     edit_channel = db.session.get(PaymentChannel, edit_channel_id) if edit_channel_id else None
     return render_template(
@@ -181,12 +378,15 @@ def payment_channels():
 @permission_required("manage_finance")
 def update_payment_channel(channel_id):
     channel = db.session.get(PaymentChannel, channel_id)
-    if channel is None:
+    if channel is None or channel.name == CASH_CHANNEL_NAME:
         abort(404)
     name = request.form.get("name", "").strip()
     instructions = request.form.get("instructions", "").strip()
     if not name or len(name) > 80 or not instructions or len(instructions) > 1000:
         flash("Enter a channel name and payment instructions (up to 1,000 characters).", "danger")
+        return redirect(url_for("academic.payment_channels", edit=channel.id))
+    if name.casefold() == CASH_CHANNEL_NAME.casefold():
+        flash("That channel name is reserved for cash payments recorded by finance staff.", "danger")
         return redirect(url_for("academic.payment_channels", edit=channel.id))
     channel.name = name
     channel.instructions = instructions
@@ -207,13 +407,35 @@ def my_fees():
     student_ids = _student_ids_for_user(current_user)
     if current_user.role not in ("student", "parent"):
         abort(403)
+    if student_ids:
+        generate_due_fee_plan_invoices(student_ids=student_ids)
+        db.session.commit()
     invoices = FeeInvoice.query.filter(FeeInvoice.student_id.in_(student_ids)).order_by(
         FeeInvoice.due_date, FeeInvoice.created_at.desc()
     ).all() if student_ids else []
-    channels = PaymentChannel.query.filter_by(is_active=True).order_by(PaymentChannel.name).all()
+    today = utcnow().date()
+    fee_balances = {}
+    fee_balance_totals = {}
+    due_reminders = []
+    for invoice in invoices:
+        paid, _pending, _available = _invoice_totals(invoice)
+        balance = max(invoice.amount - paid, Decimal("0.00"))
+        fee_balances[invoice.id] = balance
+        if balance:
+            fee_balance_totals[invoice.currency] = (
+                fee_balance_totals.get(invoice.currency, Decimal("0.00")) + balance
+            )
+        if balance and invoice.due_date and invoice.due_date <= today + timedelta(days=7):
+            due_reminders.append(invoice)
+    channels = PaymentChannel.query.filter(
+        PaymentChannel.is_active.is_(True),
+        PaymentChannel.name != CASH_CHANNEL_NAME,
+    ).order_by(PaymentChannel.name).all()
     return render_template(
         "academic/my_fees.html", invoices=invoices, channels=channels,
-        invoice_status=_invoice_status,
+        invoice_status=_invoice_status, invoice_totals=_invoice_totals,
+        fee_balances=fee_balances, fee_balance_totals=fee_balance_totals,
+        due_reminders=due_reminders, today=today,
     )
 
 
@@ -231,7 +453,7 @@ def submit_payment(invoice_id):
     reference = request.form.get("reference", "").strip()
     try:
         amount = _amount(request.form.get("amount", ""), "payment amount")
-        if not channel or not channel.is_active:
+        if not channel or not channel.is_active or channel.name.casefold() == CASH_CHANNEL_NAME.casefold():
             raise ValueError("Choose an active payment channel.")
         if not reference or len(reference) > 120:
             raise ValueError("Enter a payment reference of at most 120 characters.")
@@ -251,6 +473,69 @@ def submit_payment(invoice_id):
         db.session.rollback()
         flash(str(error), "danger")
     return redirect(url_for("academic.my_fees"))
+
+
+@bp.post("/invoices/<int:invoice_id>/cash")
+@permission_required("manage_finance")
+def record_cash_payment(invoice_id):
+    token = request.form.get("idempotency_token", "").strip()
+    if len(token) != 32 or any(character not in "0123456789abcdef" for character in token.lower()):
+        flash("The cash receipt form expired. Reload the fee page and try again.", "danger")
+        return redirect(url_for("academic.fees"))
+
+    existing = db.session.get(FeeCashReceiptRequest, token)
+    if existing:
+        if existing.invoice_id != invoice_id:
+            abort(409)
+        return redirect(url_for("academic.payment_receipt", payment_id=existing.payment_id))
+
+    invoice = FeeInvoice.query.filter_by(id=invoice_id).with_for_update().first_or_404()
+    existing = FeeCashReceiptRequest.query.filter_by(token=token).with_for_update().first()
+    if existing:
+        if existing.invoice_id != invoice_id:
+            abort(409)
+        return redirect(url_for("academic.payment_receipt", payment_id=existing.payment_id))
+
+    try:
+        amount = _amount(request.form.get("amount", ""), "cash payment amount")
+        _paid, _pending, available = _invoice_totals(invoice)
+        if amount > available:
+            raise ValueError("The cash amount exceeds the remaining invoice balance.")
+        channel = _cash_channel()
+        payment = FeePayment(
+            invoice=invoice,
+            channel=channel,
+            amount=amount,
+            reference=f"CASH-{uuid4().hex[:12].upper()}",
+            status="paid",
+            submitted_by=current_user,
+            reviewed_by=current_user,
+            reviewed_at=utcnow(),
+        )
+        db.session.add(payment)
+        db.session.flush()
+        db.session.add(FeeCashReceiptRequest(
+            token=token,
+            invoice_id=invoice.id,
+            payment_id=payment.id,
+        ))
+        log_action(
+            current_user, "recorded cash fee payment",
+            f"invoice={invoice.id}, payment={payment.id}, amount={amount}",
+        )
+        db.session.commit()
+        flash("Cash payment recorded and receipt created.", "success")
+        return redirect(url_for("academic.payment_receipt", payment_id=payment.id))
+    except ValueError as error:
+        db.session.rollback()
+        flash(str(error), "danger")
+    except IntegrityError:
+        db.session.rollback()
+        existing = FeeCashReceiptRequest.query.filter_by(token=token).with_for_update().first()
+        if existing and existing.invoice_id == invoice_id:
+            return redirect(url_for("academic.payment_receipt", payment_id=existing.payment_id))
+        flash("The cash payment could not be saved. Check the invoice balance and try again.", "danger")
+    return redirect(url_for("academic.fees"))
 
 
 @bp.post("/payments/<int:payment_id>/review")
@@ -548,9 +833,20 @@ def parents():
 def parent_portal():
     children = current_user.children
     student_ids = [child.id for child in children]
+    if student_ids:
+        generate_due_fee_plan_invoices(student_ids=student_ids)
+        db.session.commit()
     invoices = FeeInvoice.query.filter(FeeInvoice.student_id.in_(student_ids)).order_by(
         FeeInvoice.due_date
     ).all() if student_ids else []
+    fee_balance_totals = {}
+    for invoice in invoices:
+        paid, _pending, _available = _invoice_totals(invoice)
+        balance = max(invoice.amount - paid, Decimal("0.00"))
+        if balance:
+            fee_balance_totals[invoice.currency] = (
+                fee_balance_totals.get(invoice.currency, Decimal("0.00")) + balance
+            )
     results = ExamResult.query.filter(ExamResult.student_id.in_(student_ids)).order_by(
         ExamResult.updated_at.desc()
     ).limit(50).all() if student_ids else []
@@ -560,6 +856,7 @@ def parent_portal():
     return render_template(
         "academic/parent_portal.html", children=children, invoices=invoices,
         results=results, records=records, invoice_status=_invoice_status,
+        fee_balance_totals=fee_balance_totals,
     )
 
 

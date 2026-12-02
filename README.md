@@ -6,16 +6,16 @@ A Flask academic management portal with attendance, fee tracking, examinations, 
 
 ## Features
 
-- Admin, teacher, student, and permission-scoped staff accounts; new self-registered accounts require a unique email address and can sign in with email or username.
+- Academy-branded public home and shared sign-in for admins, teachers, students, parents, and staff; student, teacher, and staff sign-ups require unique email addresses.
 - Academy name and logo configurable by an administrator, with academy branding across sign-in, navigation, browser tab/favicon, and printable payment receipts.
 - Every signed-in role can change its own password from the **Change password** link; regular changes require the current password, while first-login/reset changes require a new password.
 - Teacher-assigned classes, enrollments, timed six-digit attendance codes, live polling, direct teacher roll calls without student codes, late status, and absent marking when sessions close or expire.
 - Attendance reports with date/class/student filters, CSV/PDF exports, attendance overrides with reasons, and audit history.
-- Fee invoices, payment channels configurable by an administrator, payment-reference submissions, staff verification, and printable receipts for confirmed payments.
+- Manual and recurring fee invoices, class-based monthly tuition (default due day 1), one-time exam fees, partial cash receipts, payment-reference submissions, staff verification, and printable payment receipts.
 - Exam scheduling, teacher-entered results, class timetables with conflict checks, parent accounts linked to selected students, and audience-targeted announcements.
 - XAMPP database backup download and restore, password reset and account activation controls.
 - CSRF-protected forms, hashed passwords, forced password changes for seeded accounts, rate-limited invalid attendance-code attempts, and role/permission checks.
-- Responsive interface assets are stored locally under `app/static/`; the app makes no runtime CDN requests.
+- Responsive, mobile-friendly dashboards, navigation, fee forms, and payment tables use assets stored locally under `app/static/`; the app makes no runtime CDN requests.
 - Docker deployment files and a database health endpoint for providers that support containers.
 
 ## Requirements
@@ -174,9 +174,9 @@ Do not use these demo accounts on a public deployment. Set `SEED_DEMO_DATA=false
 
 ## Student, teacher, and staff sign-up
 
-From the sign-in page, students, teachers, and staff can create accounts with an email address. New accounts can sign in with either their email or username; the app does not currently send email verification messages. Students provide their roll number and can sign in immediately, but an administrator still needs to enroll them in classes. Teacher and staff accounts remain inactive until an administrator activates them. A staff account receives no module permissions until an administrator grants them under **Staff → Permissions**.
+From the academy home or sign-in page, students, teachers, and staff can create accounts with an email address. New accounts can sign in with either their email or username; the app does not currently send email verification messages. Students provide their roll number and can sign in immediately, but an administrator still needs to enroll them in classes. Teacher and staff accounts remain inactive until an administrator activates them. A staff account receives no module permissions until an administrator grants them under **Staff → Permissions**.
 
-Students can view only their own profile, classes, attendance, fees and payment status, exam results, timetable, and announcements. Their dashboard includes upcoming exams and a weekly timetable preview. Students, teachers, and staff may optionally upload a profile photo during sign-up; administrators can add, replace, or remove photos from account management. Photos are stored outside the public static directory and served only to the account owner, that student's linked parent, administrators, and staff whose permissions cover the account. The same student photo appears on verified payment receipts. Official records such as roll number and enrollments are managed by the academy.
+The public academy home and sign-in use the academy's configured name, logo, and theme colors. Students, teachers, and staff can request accounts from the public page; teacher and staff accounts require administrator activation. Parents sign in through the same login form with academy-issued credentials; administrators create parent accounts and link children, and parent self-registration is not enabled. The family portal includes a direct **View and pay fees** link, and due recurring invoices are generated for linked students when parents open their portal. Students can view only their own profile, classes, attendance, fees and payment status, exam results, timetable, and announcements. Their dashboard includes upcoming exams, a weekly timetable preview, and outstanding-fee reminders; recurring invoices appear in the portal on their monthly due date. Families can submit configured transfer or wallet references, while in-person cash is recorded by academy finance staff. Students, teachers, and staff may optionally upload a profile photo during sign-up; administrators can add, replace, or remove photos from account management. Photos are stored outside the public static directory and served only to the account owner, that student's linked parent, administrators, and staff whose permissions cover the account. The same student photo appears on payment receipts. Official records such as roll number and enrollments are managed by the academy.
 
 ## Teacher manual roll call
 
@@ -184,7 +184,7 @@ Teachers can either start a timed code session or use **Manual roll call** on th
 
 ## Admin workflow
 
-Create classes, subjects, and batches; create student and teacher accounts; then create enrollments linking each student to a class and subject. Assign classes to teachers with comma-separated class IDs in the teacher form. Use **Fees and payments** to issue student invoices, add payment channels for local bank transfers or wallets, and review submitted transaction references. This release records and verifies payments manually; it does not charge cards or connect to a payment processor automatically.
+Create classes, subjects, and batches; create student and teacher accounts; then create enrollments linking each student to a class and subject. In **Teachers**, select one or more classes from the **Assigned classes** multi-select. Teachers can open exams for their assigned classes and upload or update enrolled students' marks and remarks. Use **Fee plans** to set recurring class tuition (due day 1 by default) or a one-time fee linked to an upcoming exam. Plans invoice currently enrolled students when the due day arrives; opening **Fees and payments** or a student's portal generates each invoice only once. Use **Fees and payments** for custom invoices, correcting descriptions before payment, recording cash received in person, and reviewing submitted transfer or wallet references. Cash receipts are immediately marked paid and printable; partial cash payments are supported. Payment records preserve their audit history: an invoice with any payment history cannot be edited or deleted, and deleting a plan does not delete invoices already issued. This release records and verifies payments manually; it does not charge cards or connect to a payment provider automatically.
 
 Schedule exams and enter marks for enrolled students under **Exams and results**. Add class periods under **Timetable**; overlapping periods for a class or teacher are rejected. Create parent accounts under **Parent accounts** and link only their children. Announcements can target all users or a selected role. A staff account receives no access to a module until an administrator grants its permission.
 
@@ -192,7 +192,9 @@ Schedule exams and enter marks for enrolled students under **Exams and results**
 
 Sign in as an administrator and open **Academy branding** to set the academy name, upload a PNG, JPG, or WebP logo (up to 2 MB), and choose primary and accent colors for the portal. Use **Suggest colors from logo** to sample a palette from the academy logo, then adjust the color pickers and save. Theme colors update across the navigation, buttons, dashboard, and accessible text treatments. The name and logo appear on portal pages, the browser tab, and verified payment receipts. If no logo is configured, the portal uses its built-in academy mark. The app stores logos and profile photos locally; the included Docker Compose setup uses a persistent volume for uploads.
 
-To give an accountant access, create a staff account with the job title **Accountant**, then open **Staff → Permissions** and grant **Manage fee invoices and payment channels, verify payments, and print approved receipts**. This finance permission allows the accountant to manage fees and print receipts for verified payments. Administrators retain full access and can grant other module permissions to staff as needed.
+To give an accountant access, create a staff account with the job title **Accountant**, then open **Staff → Permissions** and grant **Manage fee plans, invoices, and payment channels; record cash, verify payments, and print receipts**. This finance permission allows the accountant to manage fee plans and invoices, record cash, review payments, and print receipts. Administrators retain full access and can grant other module permissions to staff as needed.
+
+The portal adapts to phone screens: the academy landing page, navigation, dashboard cards, teacher assignment form, fee entry forms, and finance tables reflow for narrow displays. Students and staff can open the same local-network or hosted portal in a mobile browser; no separate mobile app is required.
 
 ## Public internet launch checklist
 

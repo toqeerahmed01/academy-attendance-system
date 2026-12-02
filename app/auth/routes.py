@@ -45,7 +45,7 @@ def home():
             "parent": "academic.parent_portal",
         }.get(current_user.role, "auth.login")
         return redirect(url_for(endpoint))
-    return redirect(url_for("auth.login"))
+    return render_template("auth/home.html")
 
 
 @bp.route("/login", methods=["GET", "POST"])
@@ -251,4 +251,4 @@ def logout():
     db.session.commit()
     logout_user()
     flash("You have been signed out.", "info")
-    return redirect(url_for("auth.login"))
+    return redirect(url_for("auth.home"))

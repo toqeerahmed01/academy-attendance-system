@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}{{ academy_name }} · Academy portal{% endblock %}
+{% block content %}
+<section class="public-hero mb-4">
+  <div class="public-hero-copy">
+    <span class="eyebrow">Academy portal</span>
+    <h1 class="public-hero-title">A better-connected learning community.</h1>
+    <p class="public-hero-description">A secure place for students, teachers, families, and academy staff to manage the school day and stay informed.</p>
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('auth.login') }}">Sign in to {{ academy_name }}</a>
+      <a class="btn btn-outline-primary btn-lg" href="#create-account">Create an account</a>
+    </div>
+  </div>
+  <div class="public-hero-panel">
+    {% if academy_logo %}
+    <img class="public-hero-logo" src="{{ url_for('admin.academy_logo', filename=academy_logo) }}" alt="">
+    {% else %}
+    <span class="public-hero-mark" aria-hidden="true">{{ academy_name[:1]|upper }}</span>
+    {% endif %}
+    <h2 class="h4 mt-3">{{ academy_name }}</h2>
+    <p class="text-muted mb-3">One portal for everyday academy services.</p>
+    <div class="public-feature-tags">
+      <span>Attendance</span><span>Fees</span><span>Exams</span><span>Timetables</span><span>Family access</span>
+    </div>
+  </div>
+</section>
+
+<section id="create-account" class="mb-4">
+  <div class="dashboard-section-heading">
+    <div><p class="eyebrow mb-1">Get started</p><h2 class="h4 mb-0">Choose your portal access</h2></div>
+    <a class="small" href="{{ url_for('auth.login') }}">Already have an account? Sign in</a>
+  </div>
+  <div class="public-access-grid">
+    <article class="card public-access-card">
+      <div class="card-body"><span class="metric-icon tone-blue">ST</span><h3 class="h5 mt-3">Student</h3>
+        <p class="text-muted">View your classes, attendance, fees, results, and timetable.</p>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('auth.register', role='student') }}">Student sign up</a>
+      </div>
+    </article>
+    <article class="card public-access-card">
+      <div class="card-body"><span class="metric-icon tone-teal">TE</span><h3 class="h5 mt-3">Teacher</h3>
+        <p class="text-muted">Request an account to manage your assigned classes and results.</p>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('auth.register', role='teacher') }}">Teacher sign up</a>
+      </div>
+    </article>
+    <article class="card public-access-card">
+      <div class="card-body"><span class="metric-icon tone-violet">ST</span><h3 class="h5 mt-3">Staff</h3>
+        <p class="text-muted">Request academy staff access. An administrator activates accounts and assigns permissions.</p>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('auth.register', role='staff') }}">Staff sign up</a>
+      </div>
+    </article>
+    <article class="card public-access-card">
+      <div class="card-body"><span class="metric-icon tone-green">AD</span><h3 class="h5 mt-3">Administrator</h3>
+        <p class="text-muted">Manage academy operations with the administrator account created during setup.</p>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('auth.login') }}">Admin sign in</a>
+      </div>
+    </article>
+    <article class="card public-access-card">
+      <div class="card-body"><span class="metric-icon tone-amber">PA</span><h3 class="h5 mt-3">Parent or guardian</h3>
+        <p class="text-muted">Sign in with the account provided by the academy to view linked students' information.</p>
+        <a class="btn btn-outline-primary w-100" href="{{ url_for('auth.login') }}">Parent sign in</a>
+      </div>
+    </article>
+  </div>
+  <p class="small text-muted mt-3 mb-0">Parent and administrator accounts are created by the academy. Teacher and staff sign-ups require administrator activation.</p>
+</section>
+{% endblock %}

@@ -2,11 +2,15 @@
 {% block title %}Fee management{% endblock %}
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-  <div><h1 class="h3 mb-1">Fee management</h1><p class="text-muted mb-0">Issue invoices and review submitted payments.</p></div>
-  <a class="btn btn-outline-primary" href="{{ url_for('academic.payment_channels') }}">Payment channels</a>
+  <div><h1 class="h3 mb-1">Fee management</h1><p class="text-muted mb-0">Issue invoices, record cash, and review submitted payments.</p></div>
+  <div class="d-flex flex-wrap gap-2">
+    <a class="btn btn-outline-primary" href="{{ url_for('academic.fee_plans') }}">Manage fee plans</a>
+    <a class="btn btn-outline-primary" href="{{ url_for('academic.payment_channels') }}">Payment channels</a>
+  </div>
 </div>
 <div class="card mb-4"><div class="card-body">
   <h2 class="h5">Create invoice</h2>
+  <p class="small text-muted">The description identifies the charge; the amount is recorded separately.</p>
   <form method="post" class="row g-3">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="col-md-4"><label class="form-label" for="student_id">Student</label>
@@ -15,7 +19,7 @@
         {% for student in students %}<option value="{{ student.id }}">{{ student.user.name }} · {{ student.roll_no }}</option>{% endfor %}
       </select>
     </div>
-    <div class="col-md-4"><label class="form-label" for="title">Fee description</label>
+    <div class="col-md-4"><label class="form-label" for="title">Description</label>
       <input class="form-control" id="title" name="title" maxlength="160" placeholder="Term 1 tuition" required>
     </div>
     <div class="col-md-2"><label class="form-label" for="amount">Amount</label>
@@ -32,26 +36,50 @@
 </div></div>
 
 <h2 class="h5">Invoices</h2>
-<div class="table-responsive card mb-4"><table class="table table-hover mb-0">
-  <thead><tr><th>Invoice</th><th>Student</th><th>Fee</th><th>Amount</th><th>Due</th><th>Status</th></tr></thead>
+<div class="table-responsive card mb-4"><table class="table table-hover mb-0 mobile-stack-table">
+  <thead><tr><th>Invoice</th><th>Student</th><th>Description</th><th>Amount</th><th>Due</th><th>Status</th><th>Actions</th></tr></thead>
   <tbody>{% for invoice in invoices %}
+  {% set paid, pending, available = invoice_totals(invoice) %}
   <tr>
-    <td>{{ invoice.invoice_number }}</td><td>{{ invoice.student.user.name }} · {{ invoice.student.roll_no }}</td>
-    <td>{{ invoice.title }}</td><td>{{ invoice.amount }} {{ invoice.currency }}</td>
-    <td>{{ invoice.due_date or '—' }}</td><td>{{ invoice_status(invoice) }}</td>
+    <td data-label="Invoice">{{ invoice.invoice_number }}</td>
+    <td data-label="Student">{{ invoice.student.user.name }} · {{ invoice.student.roll_no }}</td>
+    <td data-label="Description">{{ invoice.title }}</td>
+    <td data-label="Amount">{{ invoice.amount }} {{ invoice.currency }}<div class="small text-muted">Balance available: {{ available }} {{ invoice.currency }}</div></td>
+    <td data-label="Due">{{ invoice.due_date or '—' }}</td>
+    <td data-label="Status">{{ invoice_status(invoice) }}</td>
+    <td data-label="Actions">
+      <div class="d-grid gap-2 invoice-actions">
+        {% if not invoice.payments %}
+        <a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.edit_invoice', invoice_id=invoice.id) }}">Edit</a>
+        <form method="post" action="{{ url_for('academic.delete_invoice', invoice_id=invoice.id) }}" onsubmit="return confirm('Delete this unpaid invoice?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-sm btn-outline-danger w-100">Delete</button>
+        </form>
+        {% endif %}
+        {% if available > 0 %}
+        <form method="post" action="{{ url_for('academic.record_cash_payment', invoice_id=invoice.id) }}" class="cash-receipt-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="idempotency_token" value="{{ cash_tokens[invoice.id] }}">
+          <label class="form-label small mb-1" for="cash-{{ invoice.id }}">Cash received ({{ invoice.currency }})</label>
+          <input class="form-control form-control-sm mb-2" id="cash-{{ invoice.id }}" name="amount" type="number" min="0.01" max="{{ available }}" step="0.01" value="{{ available }}" required>
+          <button class="btn btn-sm btn-primary w-100">Record cash &amp; print receipt</button>
+        </form>
+        {% endif %}
+      </div>
+    </td>
   </tr>
-  {% else %}<tr><td colspan="6" class="text-center text-muted py-4">No invoices yet.</td></tr>{% endfor %}</tbody>
+  {% else %}<tr><td colspan="7" class="text-center text-muted py-4">No invoices yet.</td></tr>{% endfor %}</tbody>
 </table></div>
 
 <h2 class="h5">Payments awaiting review</h2>
-<div class="table-responsive card"><table class="table table-hover mb-0">
+<div class="table-responsive card"><table class="table table-hover mb-0 mobile-stack-table">
   <thead><tr><th>Student</th><th>Invoice</th><th>Channel</th><th>Reference</th><th>Amount</th><th>Submitted</th><th>Action</th></tr></thead>
   <tbody>{% for payment in payments %}
   <tr>
-    <td>{{ payment.invoice.student.user.name }}</td><td>{{ payment.invoice.invoice_number }}</td>
-    <td>{{ payment.channel.name }}</td><td>{{ payment.reference }}</td>
-    <td>{{ payment.amount }} {{ payment.invoice.currency }}</td><td>{{ payment.created_at|localtime }}</td>
-    <td><div class="d-flex gap-2">
+    <td data-label="Student">{{ payment.invoice.student.user.name }}</td><td data-label="Invoice">{{ payment.invoice.invoice_number }}</td>
+    <td data-label="Channel">{{ payment.channel.name }}</td><td data-label="Reference">{{ payment.reference }}</td>
+    <td data-label="Amount">{{ payment.amount }} {{ payment.invoice.currency }}</td><td data-label="Submitted">{{ payment.created_at|localtime }}</td>
+    <td data-label="Action"><div class="d-flex flex-wrap gap-2">
       {% for action, label, style in [('approve','Approve','success'),('reject','Reject','outline-danger')] %}
       <form method="post" action="{{ url_for('academic.review_payment', payment_id=payment.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -65,16 +93,16 @@
 </table></div>
 
 <h2 class="h5 mt-4">Confirmed payments</h2>
-<div class="table-responsive card"><table class="table table-hover mb-0">
+<div class="table-responsive card"><table class="table table-hover mb-0 mobile-stack-table">
   <thead><tr><th>Receipt</th><th>Student</th><th>Invoice</th><th>Amount</th><th>Verified</th><th></th></tr></thead>
   <tbody>{% for payment in confirmed_payments %}
   <tr>
-    <td>RCPT-{{ "%08d"|format(payment.id) }}</td>
-    <td>{{ payment.invoice.student.user.name }}</td>
-    <td>{{ payment.invoice.invoice_number }}</td>
-    <td>{{ payment.amount }} {{ payment.invoice.currency }}</td>
-    <td>{{ payment.reviewed_at|localtime }}</td>
-    <td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.payment_receipt', payment_id=payment.id) }}">Print receipt</a></td>
+    <td data-label="Receipt">RCPT-{{ "%08d"|format(payment.id) }}</td>
+    <td data-label="Student">{{ payment.invoice.student.user.name }}</td>
+    <td data-label="Invoice">{{ payment.invoice.invoice_number }}</td>
+    <td data-label="Amount">{{ payment.amount }} {{ payment.invoice.currency }}</td>
+    <td data-label="Verified">{{ payment.reviewed_at|localtime }}</td>
+    <td data-label="Action"><a class="btn btn-sm btn-outline-primary" href="{{ url_for('academic.payment_receipt', payment_id=payment.id) }}">Print receipt</a></td>
   </tr>
   {% else %}<tr><td colspan="6" class="text-center text-muted py-4">No confirmed payments yet.</td></tr>{% endfor %}</tbody>
 </table></div>

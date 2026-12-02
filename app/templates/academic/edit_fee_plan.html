@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Edit fee plan{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <div><h1 class="h3 mb-1">Edit fee plan</h1><p class="text-muted mb-0">Previously issued invoices keep their original amounts and descriptions.</p></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('academic.fee_plans') }}">Back to fee plans</a>
+</div>
+{% if plan.invoice_links %}<div class="alert alert-info">This plan has issued invoices, so its plan type, class, and exam cannot be changed.</div>{% endif %}
+<div class="card"><div class="card-body">
+  <form method="post" action="{{ url_for('academic.update_fee_plan', plan_id=plan.id) }}" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4">
+      <label class="form-label" for="fee_type">Plan type</label>
+      <select class="form-select" id="fee_type" name="fee_type" required>
+        <option value="monthly" {% if plan.fee_type == 'monthly' %}selected{% endif %}>Monthly class tuition</option>
+        <option value="exam" {% if plan.fee_type == 'exam' %}selected{% endif %}>One-time exam fee</option>
+      </select>
+    </div>
+    <div class="col-md-8">
+      <label class="form-label" for="title">Description</label>
+      <input class="form-control" id="title" name="title" maxlength="160" value="{{ plan.title }}" required>
+    </div>
+    <div class="col-md-4" id="monthly-plan-fields">
+      <label class="form-label" for="class_id">Class</label>
+      <select class="form-select" id="class_id" name="class_id">
+        <option value="">Choose class</option>
+        {% for academy_class in classes %}<option value="{{ academy_class.id }}" {% if plan.class_id == academy_class.id %}selected{% endif %}>{{ academy_class.name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4" id="exam-plan-fields">
+      <label class="form-label" for="exam_id">Exam</label>
+      <select class="form-select" id="exam_id" name="exam_id">
+        <option value="">Choose exam</option>
+        {% for exam in exams %}<option value="{{ exam.id }}" {% if plan.exam_id == exam.id %}selected{% endif %}>{{ exam.title }} · {{ exam.academy_class.name }} · {{ exam.exam_date }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label" for="amount">Amount</label>
+      <input class="form-control" id="amount" name="amount" type="number" min="0.01" step="0.01" value="{{ plan.amount }}" required>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label" for="currency">Currency</label>
+      <input class="form-control text-uppercase" id="currency" name="currency" maxlength="3" value="{{ plan.currency }}" required>
+    </div>
+    <div class="col-md-3" id="due-day-field">
+      <label class="form-label" for="due_day">Monthly due day</label>
+      <input class="form-control" id="due_day" name="due_day" type="number" min="1" max="28" value="{{ plan.due_day or 1 }}">
+    </div>
+    <div class="col-12 d-flex flex-wrap gap-2">
+      <button class="btn btn-primary">Save changes</button>
+      <a class="btn btn-outline-secondary" href="{{ url_for('academic.fee_plans') }}">Cancel</a>
+    </div>
+  </form>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const feeType = document.getElementById("fee_type");
+  const monthlyFields = document.getElementById("monthly-plan-fields");
+  const examFields = document.getElementById("exam-plan-fields");
+  const dueDayField = document.getElementById("due-day-field");
+  const classSelect = document.getElementById("class_id");
+  const examSelect = document.getElementById("exam_id");
+  const dueDay = document.getElementById("due_day");
+  function updatePlanFields() {
+    const monthly = feeType.value === "monthly";
+    monthlyFields.hidden = !monthly;
+    examFields.hidden = monthly;
+    dueDayField.hidden = !monthly;
+    classSelect.disabled = !monthly;
+    classSelect.required = monthly;
+    examSelect.disabled = monthly;
+    examSelect.required = !monthly;
+    dueDay.disabled = !monthly;
+    dueDay.required = monthly;
+  }
+  feeType.addEventListener("change", updatePlanFields);
+  updatePlanFields();
+</script>
+{% endblock %}

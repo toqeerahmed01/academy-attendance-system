@@ -19,15 +19,17 @@
           <select class="form-select" name="{{ field }}" id="{{ field }}"><option value="">No batch</option>
             {% for batch in batches %}<option value="{{ batch.id }}" {% if item and item.batch_id == batch.id %}selected{% endif %}>{{ batch.id }} — {{ batch.name }}</option>{% endfor %}
           </select>
+        {% elif field == 'class_ids' %}
+          {% set selected_class_ids = item.classes|map(attribute='id')|list if item else [] %}
+          <select class="form-select" name="{{ field }}" id="{{ field }}" multiple size="5" aria-describedby="class-assignment-help">
+            {% for academy_class in classes %}<option value="{{ academy_class.id }}" {% if academy_class.id in selected_class_ids %}selected{% endif %}>{{ academy_class.name }}</option>{% endfor %}
+          </select>
+          <div class="form-text" id="class-assignment-help">Select every class this teacher manages. Hold Ctrl (Windows) or Command (Mac) to select multiple classes.</div>
         {% elif field == 'password' %}
           <input class="form-control" type="password" name="{{ field }}" id="{{ field }}" minlength="10" {% if not item %}required{% endif %} autocomplete="new-password">
           {% if item %}<div class="form-text">Leave blank to keep the current password.</div>{% endif %}
         {% else %}
-          {% if field == 'class_ids' %}
-            {% set value = item.classes|map(attribute='id')|join(',') if item else '' %}
-          {% else %}
-            {% set value = (item.user|attr(field) if item and entity in ('students','teachers','staff') and field in ('name','username','email') else (item|attr(field) if item else '')) %}
-          {% endif %}
+          {% set value = (item.user|attr(field) if item and entity in ('students','teachers','staff') and field in ('name','username','email') else (item|attr(field) if item else '')) %}
           <input class="form-control" name="{{ field }}" id="{{ field }}" value="{{ value if value is not none else '' }}" {% if field in ('name','username','roll_no') %}required{% endif %}>
         {% endif %}
       </div>

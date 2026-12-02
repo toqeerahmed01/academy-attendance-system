@@ -53,7 +53,7 @@
         <p class="academy-name">{{ academy_name }}</p>
         <h1>Payment receipt</h1>
       </div>
-      <span class="status">Paid · Verified</span>
+      <span class="status">Paid · {{ 'Cash received' if payment.channel.name == 'Cash received at academy' else 'Verified' }}</span>
     </header>
     <section class="amount">
       <div class="amount-label">Payment received</div>
@@ -61,7 +61,7 @@
     </section>
     <section class="details" aria-label="Payment details">
       <div><span class="detail-label">Receipt number</span><span class="detail-value">RCPT-{{ "%08d"|format(payment.id) }}</span></div>
-      <div><span class="detail-label">Verified on</span><span class="detail-value">{{ payment.reviewed_at|localtime }}</span></div>
+      <div><span class="detail-label">{{ 'Received on' if payment.channel.name == 'Cash received at academy' else 'Verified on' }}</span><span class="detail-value">{{ payment.reviewed_at|localtime }}</span></div>
       <div><span class="detail-label">Student</span><span class="detail-value student-detail">
         {% if payment.invoice.student.user.profile %}
         <img class="student-photo" src="{{ url_for('auth.profile_image', user_id=payment.invoice.student.user_id) }}" alt="{{ payment.invoice.student.user.name }} profile photo">
@@ -70,13 +70,17 @@
       </span></div>
       <div><span class="detail-label">Roll number</span><span class="detail-value">{{ payment.invoice.student.roll_no }}</span></div>
       <div><span class="detail-label">Invoice</span><span class="detail-value">{{ payment.invoice.invoice_number }}</span></div>
-      <div><span class="detail-label">Fee description</span><span class="detail-value">{{ payment.invoice.title }}</span></div>
+      <div><span class="detail-label">Description</span><span class="detail-value">{{ payment.invoice.title }}</span></div>
       <div><span class="detail-label">Payment channel</span><span class="detail-value">{{ payment.channel.name }}</span></div>
       <div><span class="detail-label">Transaction reference</span><span class="detail-value">{{ payment.reference }}</span></div>
-      <div><span class="detail-label">Verified by</span><span class="detail-value">{{ payment.reviewed_by.name if payment.reviewed_by else academy_name }}</span></div>
+      <div><span class="detail-label">{{ 'Recorded by' if payment.channel.name == 'Cash received at academy' else 'Verified by' }}</span><span class="detail-value">{{ payment.reviewed_by.name if payment.reviewed_by else academy_name }}</span></div>
     </section>
     <footer class="receipt-footer">
+      {% if payment.channel.name == 'Cash received at academy' %}
+      This receipt confirms that cash was received in person by {{ academy_name }}. Keep it with your records.
+      {% else %}
       This receipt confirms a payment verified by {{ academy_name }}. Keep it with your records.
+      {% endif %}
     </footer>
   </main>
 </body>

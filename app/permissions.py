@@ -5,7 +5,7 @@ PERMISSIONS = {
     "manage_teachers": "Create and maintain teacher accounts and assignments",
     "manage_staff": "Manage staff accounts and their permissions",
     "manage_classes": "Manage classes, subjects, batches, and enrollments",
-    "manage_finance": "Manage fee invoices and payment channels, verify payments, and print approved receipts",
+    "manage_finance": "Manage fee plans, invoices, and payment channels; record cash, verify payments, and print receipts",
     "manage_exams": "Schedule examinations and manage student results",
     "manage_timetable": "Manage class timetables",
     "manage_parents": "Manage parent accounts and linked students",

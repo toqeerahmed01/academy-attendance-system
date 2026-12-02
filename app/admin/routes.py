@@ -37,7 +37,7 @@ SCHEMAS = {
     "students": ("Students", [("name", "Name"), ("username", "Username"), ("password", "Temporary password"),
         ("email", "Email"), ("roll_no", "Roll number"), ("batch_id", "Batch ID"), ("phone", "Phone"), ("guardian", "Guardian")]),
     "teachers": ("Teachers", [("name", "Name"), ("username", "Username"), ("password", "Temporary password"),
-        ("email", "Email"), ("phone", "Phone"), ("class_ids", "Assigned class IDs (comma-separated)")]),
+        ("email", "Email"), ("phone", "Phone"), ("class_ids", "Assigned classes")]),
     "staff": ("Staff", [("name", "Name"), ("username", "Username"), ("password", "Temporary password"),
         ("email", "Email"), ("title", "Job title")]),
     "classes": ("Classes", [("name", "Name"), ("code", "Code")]),
@@ -371,9 +371,12 @@ def manage(entity):
                 elif entity == "teachers":
                     profile = item or Teacher(user_id=user.id)
                     profile.phone = request.form.get("phone", "").strip()
-                    class_tokens = [value.strip() for value in request.form.get("class_ids", "").split(",") if value.strip()]
+                    class_tokens = request.form.getlist("class_ids")
+                    if len(class_tokens) == 1 and "," in class_tokens[0]:
+                        class_tokens = class_tokens[0].split(",")
+                    class_tokens = [value.strip() for value in class_tokens if value.strip()]
                     if any(not value.isdigit() for value in class_tokens):
-                        raise ValueError("Assigned class IDs must be comma-separated numbers.")
+                        raise ValueError("Choose valid classes for this teacher.")
                     ids = {int(value) for value in class_tokens}
                     assigned_classes = AcademyClass.query.filter(AcademyClass.id.in_(ids)).all() if ids else []
                     if len(assigned_classes) != len(ids):
@@ -487,7 +490,8 @@ def manage(entity):
     return render_template("admin/manage.html", entity=entity, title=title, fields=fields,
                            item=item, pagination=pagination, search=search, sort=sort, label_func=_label,
                            singular=SINGULAR[entity],
-                           batches=Batch.query.order_by(Batch.name).all())
+                           batches=Batch.query.order_by(Batch.name).all(),
+                           classes=AcademyClass.query.order_by(AcademyClass.name).all())
 
 
 @bp.post("/manage/<entity>/<int:item_id>/delete")

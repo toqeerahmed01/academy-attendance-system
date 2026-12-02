@@ -227,6 +227,44 @@ class FeeInvoice(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     student = db.relationship("Student", backref=db.backref("fee_invoices", lazy=True))
     payments = db.relationship("FeePayment", back_populates="invoice", cascade="all, delete-orphan")
+    plan_link = db.relationship("FeePlanInvoice", back_populates="invoice", uselist=False)
+
+
+class FeePlan(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(160), nullable=False)
+    fee_type = db.Column(db.String(12), nullable=False)
+    class_id = db.Column(db.Integer, db.ForeignKey("academy_classes.id"))
+    exam_id = db.Column(db.Integer, db.ForeignKey("exam.id"))
+    amount = db.Column(db.Numeric(10, 2), nullable=False)
+    currency = db.Column(db.String(3), nullable=False)
+    due_day = db.Column(db.Integer)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    __table_args__ = (
+        db.CheckConstraint("fee_type IN ('monthly', 'exam')", name="ck_fee_plan_type"),
+        db.CheckConstraint("amount > 0", name="ck_fee_plan_amount"),
+        db.CheckConstraint("due_day IS NULL OR due_day BETWEEN 1 AND 28", name="ck_fee_plan_due_day"),
+    )
+    academy_class = db.relationship("AcademyClass")
+    exam = db.relationship("Exam")
+    created_by = db.relationship("User")
+    invoice_links = db.relationship(
+        "FeePlanInvoice", back_populates="plan", cascade="all, delete-orphan"
+    )
+
+
+class FeePlanInvoice(db.Model):
+    plan_id = db.Column(db.Integer, db.ForeignKey("fee_plan.id"), primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("student.id"), primary_key=True)
+    period = db.Column(db.String(10), primary_key=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("fee_invoice.id"))
+    is_dismissed = db.Column(db.Boolean, nullable=False, default=False)
+    __table_args__ = (db.UniqueConstraint("invoice_id"),)
+    plan = db.relationship("FeePlan", back_populates="invoice_links")
+    invoice = db.relationship("FeeInvoice", back_populates="plan_link")
+    student = db.relationship("Student")
 
 
 class FeePayment(db.Model):
@@ -244,6 +282,13 @@ class FeePayment(db.Model):
     channel = db.relationship("PaymentChannel")
     submitted_by = db.relationship("User", foreign_keys=[submitted_by_id])
     reviewed_by = db.relationship("User", foreign_keys=[reviewed_by_id])
+
+
+class FeeCashReceiptRequest(db.Model):
+    token = db.Column(db.String(64), primary_key=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey("fee_invoice.id"), nullable=False)
+    payment_id = db.Column(db.Integer, db.ForeignKey("fee_payment.id"), nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
 
 class Exam(db.Model):

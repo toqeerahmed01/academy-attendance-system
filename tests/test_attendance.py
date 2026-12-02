@@ -1,6 +1,7 @@
 from io import BytesIO
 from datetime import date, datetime, timedelta
 import os
+import re
 import struct
 import zlib
 
@@ -9,11 +10,13 @@ import pytest
 from app import db, utcnow
 from app.admin.routes import _mysql_backup, _restore_mysql_backup
 from app.attendance import close_expired_sessions, close_session, generate_code, submit_code
+from app.fee_billing import generate_due_fee_plan_invoices
 from app.image_uploads import save_image_upload
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, AttendanceSession, Enrollment, Exam,
-    ExamResult, FeeInvoice, FeePayment, PaymentChannel, Permission, Setting, Staff,
-    Student, Subject, Teacher, TimetableEntry, User, UserPermission, UserProfile,
+    ExamResult, FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, FeePlanInvoice,
+    PaymentChannel, Permission, Setting, Staff, Student, Subject, Teacher, TimetableEntry,
+    User, UserPermission, UserProfile,
 )
 from app.permissions import PERMISSIONS
 from werkzeug.datastructures import FileStorage
@@ -180,6 +183,39 @@ def test_admin_can_create_student_account(client, app):
     assert not os.path.exists(os.path.join(app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], image_filename))
 
 
+def test_admin_can_assign_multiple_classes_to_a_teacher(client, app):
+    with app.app_context():
+        admin = User(name="Admin", username="admin", role="admin")
+        admin.set_password("AdminPassword123!")
+        classes = [AcademyClass(name="Class A"), AcademyClass(name="Class B")]
+        db.session.add_all([admin] + classes)
+        db.session.commit()
+        class_ids = [str(academy_class.id) for academy_class in classes]
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.get("/admin/manage/teachers")
+    assert response.status_code == 200
+    assert b"Select every class this teacher manages" in response.data
+    response = client.post("/admin/manage/teachers", data={
+        "name": "Multi-class Teacher",
+        "username": "multiteacher",
+        "password": "Temporary123!",
+        "email": "multi@example.com",
+        "phone": "",
+        "class_ids": class_ids,
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        teacher = Teacher.query.join(User).filter(User.username == "multiteacher").one()
+        assert {academy_class.id for academy_class in teacher.classes} == {
+            int(class_id) for class_id in class_ids
+        }
+        teacher_id = teacher.id
+    edit_page = client.get(f"/admin/manage/teachers?edit={teacher_id}")
+    assert edit_page.status_code == 200
+    assert b"selected" in edit_page.data
+
+
 def test_admin_can_edit_and_delete_teacher_when_user_id_differs(client, app):
     with app.app_context():
         admin = User(name="Admin", username="admin", role="admin")
@@ -284,6 +320,216 @@ def test_fee_invoice_payment_submission_and_admin_review(client, app):
         assert payment.invoice.amount == payment.amount
     assert client.get(f"/academic/payments/{payment_id}/receipt").status_code == 200
     assert client.get("/academic/fees").status_code == 200
+
+
+def test_monthly_fee_plan_bills_once_on_due_day_and_shows_student_reminder(client, app):
+    _student_user, student, _session = create_academy()
+    with app.app_context():
+        admin = User.query.filter_by(role="admin").one()
+        plan = FeePlan(
+            title="Monthly tuition", fee_type="monthly", class_id=student.enrollments[0].class_id,
+            amount=75, currency="USD", due_day=1, created_by=admin,
+            created_at=datetime.combine(utcnow().date().replace(day=1), datetime.min.time()),
+        )
+        db.session.add(plan)
+        db.session.commit()
+        due_date = utcnow().date().replace(day=1)
+        plan_id = plan.id
+        student_id = student.id
+        assert generate_due_fee_plan_invoices(as_of=due_date - timedelta(days=1)) == 0
+        assert generate_due_fee_plan_invoices(as_of=due_date) == 1
+        assert generate_due_fee_plan_invoices(as_of=due_date) == 0
+        invoice = FeeInvoice.query.one()
+        assert invoice.due_date == due_date
+        assert invoice.title == "Monthly tuition"
+        assert FeePlanInvoice.query.filter_by(plan_id=plan_id, student_id=student_id).count() == 1
+
+    client.post("/login", data={"username": "student", "password": "StudentPassword123!"})
+    dashboard = client.get("/student/")
+    assert dashboard.status_code == 200
+    assert b"Monthly tuition" in dashboard.data
+    assert b"Outstanding:" in dashboard.data
+    fees = client.get("/academic/my-fees")
+    assert fees.status_code == 200
+    assert b"Fee reminder" in fees.data
+
+
+def test_exam_fee_plan_generates_one_invoice_for_enrolled_students(app):
+    _student_user, student, _session = create_academy()
+    with app.app_context():
+        admin = User.query.filter_by(role="admin").one()
+        enrollment = student.enrollments[0]
+        exam_date = utcnow().date() + timedelta(days=10)
+        exam = Exam(
+            class_id=enrollment.class_id,
+            subject_id=enrollment.subject_id,
+            title="Final exam",
+            exam_date=exam_date,
+            total_marks=100,
+            created_by=admin,
+        )
+        db.session.add(exam)
+        db.session.flush()
+        plan = FeePlan(
+            title="Exam fee", fee_type="exam", class_id=exam.class_id, exam=exam,
+            amount=25, currency="USD", created_by=admin,
+        )
+        db.session.add(plan)
+        db.session.commit()
+        assert generate_due_fee_plan_invoices(as_of=utcnow().date()) == 1
+        assert generate_due_fee_plan_invoices(as_of=utcnow().date()) == 0
+        invoice = FeeInvoice.query.one()
+        assert invoice.student_id == student.id
+        assert invoice.due_date == exam_date
+        assert FeePlanInvoice.query.filter_by(plan_id=plan.id, period="exam").count() == 1
+
+
+def test_finance_staff_can_create_edit_pause_and_resume_fee_plans(client, app):
+    _student_user, student, _session = create_academy()
+    with app.app_context():
+        enrollment = student.enrollments[0]
+        admin = User.query.filter_by(role="admin").one()
+        exam = Exam(
+            class_id=enrollment.class_id,
+            subject_id=enrollment.subject_id,
+            title="Midterm",
+            exam_date=utcnow().date() + timedelta(days=20),
+            total_marks=100,
+            created_by=admin,
+        )
+        db.session.add(exam)
+        db.session.commit()
+        exam_id = exam.id
+        class_id = enrollment.class_id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post("/academic/fee-plans", data={
+        "title": "Monthly tuition", "fee_type": "monthly", "class_id": class_id,
+        "amount": "75", "currency": "USD", "due_day": "1",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        plan = FeePlan.query.one()
+        plan_id = plan.id
+        assert plan.due_day == 1
+    assert client.get("/academic/fee-plans").status_code == 200
+    assert client.get(f"/academic/fee-plans/{plan_id}/edit").status_code == 200
+
+    response = client.post(f"/academic/fee-plans/{plan_id}/update", data={
+        "title": "Updated tuition", "fee_type": "monthly", "class_id": class_id,
+        "amount": "80", "currency": "USD", "due_day": "5",
+    })
+    assert response.status_code == 302
+    assert client.post(f"/academic/fee-plans/{plan_id}/toggle").status_code == 302
+    with app.app_context():
+        plan = db.session.get(FeePlan, plan_id)
+        assert plan.title == "Updated tuition"
+        assert plan.amount == 80
+        assert plan.due_day == 5
+        assert plan.is_active is False
+
+    response = client.post("/academic/fee-plans", data={
+        "title": "Midterm exam fee", "fee_type": "exam", "exam_id": exam_id,
+        "amount": "25", "currency": "USD",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        exam_plan = FeePlan.query.filter_by(fee_type="exam").one()
+        assert exam_plan.exam_id == exam_id
+        exam_plan_id = exam_plan.id
+    assert client.post(f"/academic/fee-plans/{plan_id}/toggle").status_code == 302
+    assert client.post(f"/academic/fee-plans/{plan_id}/delete").status_code == 302
+    assert client.post(f"/academic/fee-plans/{exam_plan_id}/delete").status_code == 302
+    with app.app_context():
+        assert FeePlan.query.count() == 0
+
+
+def test_deleting_unpaid_plan_invoice_does_not_regenerate_and_plan_delete_keeps_invoice(client, app):
+    _student_user, student, _session = create_academy()
+    with app.app_context():
+        admin = User.query.filter_by(role="admin").one()
+        plan = FeePlan(
+            title="Monthly tuition", fee_type="monthly", class_id=student.enrollments[0].class_id,
+            amount=75, currency="USD", due_day=1, created_by=admin,
+            created_at=datetime.combine(utcnow().date().replace(day=1), datetime.min.time()),
+        )
+        db.session.add(plan)
+        db.session.commit()
+        plan_id = plan.id
+        assert generate_due_fee_plan_invoices(as_of=utcnow().date()) == 1
+        invoice_id = FeeInvoice.query.one().id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    assert client.post(f"/academic/invoices/{invoice_id}/delete").status_code == 302
+    with app.app_context():
+        link = FeePlanInvoice.query.filter_by(plan_id=plan_id).one()
+        assert link.invoice_id is None
+        assert link.is_dismissed is True
+        assert generate_due_fee_plan_invoices(as_of=utcnow().date()) == 0
+        next_month = (utcnow().date().replace(day=28) + timedelta(days=4)).replace(day=1)
+        assert generate_due_fee_plan_invoices(as_of=next_month) == 1
+        retained_invoice_id = FeeInvoice.query.one().id
+
+    assert client.post(f"/academic/fee-plans/{plan_id}/delete").status_code == 302
+    with app.app_context():
+        assert db.session.get(FeePlan, plan_id) is None
+        assert db.session.get(FeeInvoice, retained_invoice_id) is not None
+
+
+def test_cash_payment_is_immediate_idempotent_and_preserves_invoice_history(client, app):
+    _student_user, student, _session = create_academy()
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post("/academic/fees", data={
+        "student_id": student.id, "title": "Tuition", "amount": "100", "currency": "USD",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        invoice_id = FeeInvoice.query.one().id
+
+    page = client.get("/academic/fees")
+    token_match = re.search(rb'name="idempotency_token" value="([a-f0-9]{32})"', page.data)
+    assert token_match
+    token = token_match.group(1).decode()
+    cash_response = client.post(f"/academic/invoices/{invoice_id}/cash", data={
+        "idempotency_token": token, "amount": "40",
+    })
+    assert cash_response.status_code == 302
+    receipt_location = cash_response.location
+    receipt = client.get(receipt_location)
+    assert b"cash was received in person" in receipt.data
+    with app.app_context():
+        payment = FeePayment.query.one()
+        payment_id = payment.id
+        cash_channel_id = payment.channel_id
+        assert payment.status == "paid"
+        assert payment.amount == 40
+        assert payment.reference.startswith("CASH-")
+        assert payment.reviewed_by.role == "admin"
+        assert FeeCashReceiptRequest.query.one().payment_id == payment_id
+
+    duplicate = client.post(f"/academic/invoices/{invoice_id}/cash", data={
+        "idempotency_token": token, "amount": "40",
+    })
+    assert duplicate.location == receipt_location
+    with app.app_context():
+        assert FeePayment.query.count() == 1
+
+    client.post("/logout")
+    client.post("/login", data={"username": "student", "password": "StudentPassword123!"})
+    family_fees = client.get("/academic/my-fees")
+    assert b"Cash received at academy" not in family_fees.data
+    client.post(f"/academic/invoices/{invoice_id}/payments", data={
+        "channel_id": cash_channel_id, "amount": "10", "reference": "SELF-CASH",
+    })
+    with app.app_context():
+        assert FeePayment.query.count() == 1
+
+    client.post("/logout")
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    client.post(f"/academic/invoices/{invoice_id}/delete")
+    with app.app_context():
+        assert db.session.get(FeeInvoice, invoice_id) is not None
+        assert FeePayment.query.count() == 1
 
 
 def test_admin_can_update_academy_branding_and_upload_logo(client, app):
@@ -463,6 +709,57 @@ def test_parent_account_only_sees_linked_students(client, app):
     assert response.status_code == 403
 
 
+def test_parent_dashboard_links_to_fees_and_allows_payment_for_linked_student(client, app):
+    _student_user, student, _session = create_academy()
+    student_id = student.id
+    with app.app_context():
+        admin = User.query.filter_by(role="admin").one()
+        plan = FeePlan(
+            title="Monthly tuition", fee_type="monthly", class_id=student.enrollments[0].class_id,
+            amount=100, currency="USD", due_day=1, created_by=admin,
+            created_at=datetime.combine(utcnow().date().replace(day=1), datetime.min.time()),
+        )
+        channel = PaymentChannel(name="Bank transfer", instructions="Transfer to the academy.")
+        db.session.add_all([plan, channel])
+        db.session.commit()
+        channel_id = channel.id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post("/academic/parents", data={
+        "name": "Student Parent",
+        "username": "parent",
+        "password": "ParentPassword123!",
+        "student_ids": [str(student_id)],
+    })
+    assert response.status_code == 302
+    client.post("/logout")
+    client.post("/login", data={"username": "parent", "password": "ParentPassword123!"})
+    response = client.post("/change-password", data={
+        "password": "ParentPassword456!",
+        "confirm": "ParentPassword456!",
+    })
+    assert response.status_code == 302
+
+    dashboard = client.get("/academic/parent")
+    assert dashboard.status_code == 200
+    assert b"Monthly tuition" in dashboard.data
+    assert b"View and pay fees" in dashboard.data
+    assert b"Payment details and history" in dashboard.data
+    fee_page = client.get("/academic/my-fees")
+    assert fee_page.status_code == 200
+    assert b"Bank transfer" in fee_page.data
+    with app.app_context():
+        invoice_id = FeeInvoice.query.one().id
+    response = client.post(f"/academic/invoices/{invoice_id}/payments", data={
+        "channel_id": channel_id, "amount": "25", "reference": "PARENT-TRANSFER-1",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        payment = FeePayment.query.one()
+        assert payment.status == "pending"
+        assert payment.invoice.student_id == student_id
+
+
 def test_exam_results_and_timetable_validate_academic_records(client, app):
     _student_user, student, _session = create_academy()
     with app.app_context():
@@ -548,6 +845,24 @@ def test_health_endpoint_checks_database(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json == {"status": "ok"}
+
+
+def test_public_home_is_academy_branded_and_offers_role_access(client, app):
+    with app.app_context():
+        db.session.add(Setting(key="academy_name", value="Silver Oak Academy"))
+        db.session.commit()
+
+    response = client.get("/")
+    assert response.status_code == 200
+    assert b"Silver Oak Academy" in response.data
+    assert b"Student sign up" in response.data
+    assert b"Teacher sign up" in response.data
+    assert b"Staff sign up" in response.data
+    assert b"Admin sign in" in response.data
+    assert b"Parent sign in" in response.data
+    assert b"created by the academy" in response.data
+    assert client.get("/register/parent").status_code == 404
+    assert b"Parents and guardians use this same sign-in form" in client.get("/login").data
 
 
 def test_student_can_self_register_and_sign_in(client, app):
@@ -698,6 +1013,7 @@ def test_staff_can_sign_up_by_email_but_needs_admin_approval_and_permissions(cli
     response = client.get("/", follow_redirects=True)
     assert response.status_code == 200
     assert b"Fee management" in response.data
+    assert client.get("/academic/fee-plans").status_code == 200
     assert client.get("/admin/manage/students").status_code == 403
 
 

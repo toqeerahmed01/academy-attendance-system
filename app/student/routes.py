@@ -3,12 +3,14 @@
 from flask import flash, redirect, render_template, request, url_for
 from flask_login import current_user
 from calendar import monthcalendar
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 from sqlalchemy import or_
 
-from app import db
+from app import db, utcnow
 from app.attendance import close_expired_sessions, submit_code
-from app.models import AttendanceRecord, AttendanceSession, Exam, Student, TimetableEntry
+from app.fee_billing import generate_due_fee_plan_invoices, invoice_totals
+from app.models import AttendanceRecord, AttendanceSession, Exam, FeeInvoice, Student, TimetableEntry
 from app.security import student_required
 from app.student import bp
 
@@ -27,7 +29,29 @@ def dashboard():
     enrollments = student.enrollments if student else []
     upcoming_exams = []
     timetable_entries = []
+    fee_invoices = []
+    fee_balance_totals = {}
+    fee_reminder = None
+    fee_reminder_days = None
     if student:
+        generate_due_fee_plan_invoices(student_ids=[student.id])
+        db.session.commit()
+        fee_invoices = FeeInvoice.query.filter_by(student_id=student.id).order_by(
+            FeeInvoice.due_date, FeeInvoice.created_at.desc()
+        ).all()
+        reminder_limit = utcnow().date() + timedelta(days=7)
+        for invoice in fee_invoices:
+            paid, _pending, _available = invoice_totals(invoice)
+            balance = max(invoice.amount - paid, Decimal("0.00"))
+            if balance:
+                fee_balance_totals[invoice.currency] = (
+                    fee_balance_totals.get(invoice.currency, Decimal("0.00")) + balance
+                )
+            if balance and invoice.due_date and invoice.due_date <= reminder_limit:
+                if fee_reminder is None or invoice.due_date < fee_reminder.due_date:
+                    fee_reminder = invoice
+        if fee_reminder:
+            fee_reminder_days = (fee_reminder.due_date - utcnow().date()).days
         enrolled = {(item.class_id, item.subject_id) for item in student.enrollments}
         enrollment_filters = [
             (Exam.class_id == class_id) & (Exam.subject_id == subject_id)
@@ -70,7 +94,8 @@ def dashboard():
                            records=records, subject_totals=subject_totals, month_days=month_days,
                            calendar_records=calendar_records, current_month=current_month,
                            enrollments=enrollments, upcoming_exams=upcoming_exams,
-                           timetable_entries=timetable_entries)
+                           timetable_entries=timetable_entries, fee_balance_totals=fee_balance_totals,
+                           fee_reminder=fee_reminder, fee_reminder_days=fee_reminder_days)
 
 
 @bp.route("/submit", methods=["POST"])

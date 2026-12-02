@@ -2,23 +2,46 @@
 {% block title %}My fees{% endblock %}
 {% block content %}
 <h1 class="h3 mb-3">Fees and payments</h1>
-<div class="alert alert-info">Choose a configured channel, follow its instructions, then submit your payment reference. The academy verifies payments before marking an invoice paid.</div>
+{% if fee_balance_totals %}
+<div class="card mb-3"><div class="card-body">
+  <h2 class="h6 mb-2">Outstanding balance</h2>
+  <div class="d-flex flex-wrap gap-3">{% for currency, balance in fee_balance_totals.items() %}
+    <strong>{{ balance }} {{ currency }}</strong>
+  {% endfor %}</div>
+</div></div>
+{% endif %}
+{% if due_reminders %}
+<div class="alert alert-warning">
+  <strong>Fee reminder</strong>
+  <ul class="mb-0 mt-2">{% for invoice in due_reminders %}
+    <li>{{ invoice.title }} · {{ fee_balances[invoice.id] }} {{ invoice.currency }} —
+      {% if invoice.due_date < today %}overdue since {{ invoice.due_date }}
+      {% elif invoice.due_date == today %}due today
+      {% else %}due {{ invoice.due_date }}{% endif %}
+    </li>
+  {% endfor %}</ul>
+</div>
+{% endif %}
+<div class="alert alert-info">Choose a configured payment channel, follow its instructions, then submit the transaction reference. The academy verifies payments before marking an invoice paid. Cash paid in person is recorded by academy finance staff.</div>
 {% for invoice in invoices %}
 <div class="card mb-3"><div class="card-body">
   <div class="d-flex flex-wrap justify-content-between gap-2">
     <div><h2 class="h5 mb-1">{{ invoice.title }}</h2>
+      {% if current_user.role == 'parent' %}<div class="small text-muted">Student: {{ invoice.student.user.name }} · {{ invoice.student.roll_no }}</div>{% endif %}
       <div class="text-muted">{{ invoice.invoice_number }}{% if invoice.due_date %} · Due {{ invoice.due_date }}{% endif %}</div>
     </div><span class="badge text-bg-light border text-dark align-self-start">{{ invoice_status(invoice) }}</span>
   </div>
-  {% set totals = namespace(paid=0) %}
-  {% for payment in invoice.payments if payment.status == 'paid' %}{% set totals.paid = totals.paid + payment.amount %}{% endfor %}
-  <p class="mt-3 mb-2"><strong>Invoice:</strong> {{ invoice.amount }} {{ invoice.currency }} · <strong>Confirmed:</strong> {{ totals.paid }} {{ invoice.currency }}</p>
+  {% set paid, pending, available = invoice_totals(invoice) %}
+  <p class="mt-3 mb-2"><strong>Invoice:</strong> {{ invoice.amount }} {{ invoice.currency }} ·
+    <strong>Confirmed:</strong> {{ paid }} {{ invoice.currency }} ·
+    <strong>Awaiting review:</strong> {{ pending }} {{ invoice.currency }} ·
+    <strong>Balance:</strong> {{ fee_balances[invoice.id] }} {{ invoice.currency }}</p>
   <div class="table-responsive"><table class="table table-sm">
     <thead><tr><th>Payment channel</th><th>Instructions</th></tr></thead>
     <tbody>{% for channel in channels %}<tr><td>{{ channel.name }}</td><td>{{ channel.instructions }}</td></tr>
     {% else %}<tr><td colspan="2" class="text-muted">The academy has not configured a payment channel yet.</td></tr>{% endfor %}</tbody>
   </table></div>
-  {% if channels and invoice_status(invoice) != 'Paid' %}
+  {% if channels and available > 0 %}
   <form method="post" action="{{ url_for('academic.submit_payment', invoice_id=invoice.id) }}" class="row g-2 align-items-end">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="col-md-3"><label class="form-label" for="channel-{{ invoice.id }}">Channel</label>
@@ -27,7 +50,7 @@
       </select>
     </div>
     <div class="col-md-3"><label class="form-label" for="amount-{{ invoice.id }}">Amount ({{ invoice.currency }})</label>
-      <input class="form-control" id="amount-{{ invoice.id }}" name="amount" type="number" min="0.01" step="0.01" required>
+      <input class="form-control" id="amount-{{ invoice.id }}" name="amount" type="number" min="0.01" max="{{ available }}" step="0.01" required>
     </div>
     <div class="col-md-4"><label class="form-label" for="reference-{{ invoice.id }}">Transaction reference</label>
       <input class="form-control" id="reference-{{ invoice.id }}" name="reference" maxlength="120" required>
