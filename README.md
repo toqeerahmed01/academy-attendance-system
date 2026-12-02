@@ -1,5 +1,7 @@
 # LAN Academy Attendance System
 
+**Created by Toqeer Ahmed**
+
 A Flask and XAMPP MySQL/MariaDB attendance portal designed to run on one academy computer and be used from phones and computers on the same local network. Flask is used instead of FastAPI because its integrated sessions, Jinja templates, CSRF support, ORM, and migrations keep this server-rendered LAN application straightforward to operate offline.
 
 ## Features
@@ -63,7 +65,7 @@ URL-encode special characters in the password. Prefer a restricted MySQL user in
 Open **Command Prompt** (`cmd.exe`), then run these commands from the project directory:
 
 ```bat
-cd /d "D:\attendance system by toqeer ahmed"
+cd /d "D:\academy-attendance-system"
 py -3.11 -m venv .venv
 call .venv\Scripts\activate.bat
 python -m pip install --upgrade pip
@@ -95,7 +97,7 @@ python run.py
 Keep this Command Prompt window open while the server is running. On later starts, open Command Prompt, go to the project folder, activate the environment, set the same persistent secret key, and run `python run.py`:
 
 ```bat
-cd /d "D:\attendance system by toqeer ahmed"
+cd /d "D:\academy-attendance-system"
 call .venv\Scripts\activate.bat
 set "SECRET_KEY=your-saved-secret-key"
 python run.py
