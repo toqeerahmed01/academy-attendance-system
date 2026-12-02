@@ -1168,7 +1168,8 @@ def test_public_home_is_academy_branded_and_offers_role_access(client, app):
     assert b"Admin sign in" in response.data
     assert b"Parent sign in" in response.data
     assert b"Already have an account?" in response.data
-    assert b"Continue to your Silver Oak Academy portal." in response.data
+    assert b"aria-label=\"Already have an account? Sign in\"" in response.data
+    assert b"<strong>Sign in</strong>" in response.data
     assert b"created by the academy" in response.data
     assert client.get("/register/parent").status_code == 404
     assert b"Parents and guardians use this same sign-in form" in client.get("/login").data
