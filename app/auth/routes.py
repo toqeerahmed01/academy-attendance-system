@@ -1,14 +1,19 @@
 """Authentication, first-login password changes, and sign-out."""
 
+import os
+
 from email_validator import EmailNotValidError, validate_email
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import (
+    abort, current_app, flash, redirect, render_template, request, send_from_directory, url_for,
+)
 from flask_login import current_user, login_required, login_user, logout_user
 from sqlalchemy import func, or_
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app import db
 from app.auth import bp
-from app.models import Staff, Student, Teacher, User, log_action
+from app.image_uploads import image_path, remove_image, save_image_upload
+from app.models import Staff, Student, Teacher, User, UserProfile, log_action
 
 
 @bp.route("/", methods=["GET"])
@@ -87,6 +92,8 @@ def register(role):
         phone = request.form.get("phone", "").strip()
         title = request.form.get("title", "").strip() if role == "staff" else ""
         roll_no = request.form.get("roll_no", "").strip() if role == "student" else ""
+        image_upload = request.files.get("profile_image")
+        image_filename = None
 
         try:
             if not name or not username:
@@ -121,7 +128,6 @@ def register(role):
                     raise ValueError("Enter a roll number of at most 40 characters.")
                 if Student.query.filter_by(roll_no=roll_no).first():
                     raise ValueError("That roll number is already in use.")
-
             user = User(
                 name=name,
                 username=username,
@@ -138,13 +144,29 @@ def register(role):
                 db.session.add(Teacher(user_id=user.id, phone=phone or None))
             else:
                 db.session.add(Staff(user_id=user.id, title=title or None))
+            if image_upload and image_upload.filename:
+                image_filename = save_image_upload(
+                    image_upload, current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], "profile-"
+                )
+                db.session.add(UserProfile(user=user, image_filename=image_filename))
             db.session.commit()
         except ValueError as error:
             db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], image_filename, "profile-")
             flash(str(error), "danger")
         except IntegrityError:
             db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], image_filename, "profile-")
             flash("That username, email, or roll number is already in use.", "danger")
+        except OSError:
+            db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], image_filename, "profile-")
+            current_app.logger.exception("Could not save the uploaded profile image.")
+            flash("The profile image could not be saved. Check the upload folder permissions.", "danger")
+        except SQLAlchemyError:
+            db.session.rollback()
+            remove_image(current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], image_filename, "profile-")
+            raise
         else:
             if role in ("teacher", "staff"):
                 flash("Your account was created and is awaiting admin approval.", "success")
@@ -153,6 +175,45 @@ def register(role):
             return redirect(url_for("auth.login"))
 
     return render_template("auth/register.html", role=role)
+
+
+@bp.get("/profile/<int:user_id>/image")
+@login_required
+def profile_image(user_id):
+    user = db.session.get(User, user_id)
+    if user is None or user.profile is None:
+        abort(404)
+
+    is_linked_parent = (
+        current_user.role == "parent"
+        and user.student_profile is not None
+        and user.student_profile in current_user.children
+    )
+    managed_permissions = {
+        "student": ("manage_students", "manage_finance"),
+        "teacher": ("manage_teachers",),
+        "staff": ("manage_staff",),
+    }.get(user.role, ())
+    is_account_manager = current_user.role == "staff" and any(
+        current_user.has_permission(permission) for permission in managed_permissions
+    )
+    if not (
+        current_user.role == "admin"
+        or current_user.id == user.id
+        or is_linked_parent
+        or is_account_manager
+    ):
+        abort(403)
+
+    filename = user.profile.image_filename
+    profile_folder = current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"]
+    path = image_path(profile_folder, filename, "profile-")
+    if path is None or not os.path.isfile(path):
+        abort(404)
+    response = send_from_directory(profile_folder, filename, max_age=0)
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @bp.route("/change-password", methods=["GET", "POST"])

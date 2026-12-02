@@ -31,6 +31,9 @@ class User(UserMixin, db.Model):
     permissions = db.relationship(
         "UserPermission", back_populates="user", cascade="all, delete-orphan"
     )
+    profile = db.relationship(
+        "UserProfile", back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
     children = db.relationship("Student", secondary=parent_students, back_populates="guardians")
 
     def set_password(self, password):
@@ -43,6 +46,12 @@ class User(UserMixin, db.Model):
         return self.role == "admin" or any(
             grant.permission.name == name and grant.allowed for grant in self.permissions
         )
+
+
+class UserProfile(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    image_filename = db.Column(db.String(80), nullable=False)
+    user = db.relationship("User", back_populates="profile")
 
 
 class Permission(db.Model):

@@ -27,6 +27,9 @@ body { background: #f3f6fa; color: var(--academy-ink); font-family: system-ui, -
 .dashboard-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
 .eyebrow { color: var(--academy-accent); font-size: .75rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .profile-label { display: block; margin-bottom: .2rem; color: var(--academy-muted); font-size: .75rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
+.profile-avatar { width: 5rem; height: 5rem; flex: 0 0 auto; border: 1px solid var(--academy-border); border-radius: .9rem; object-fit: cover; }
+.profile-avatar-small { width: 2.75rem; height: 2.75rem; border-radius: .55rem; }
+.profile-avatar-placeholder { display: inline-flex; align-items: center; justify-content: center; background: #edf4fb; color: var(--academy-primary); font-size: 1.8rem; font-weight: 700; }
 .login-card { max-width: 470px; margin-top: 2vh; border: 0; box-shadow: 0 14px 40px rgba(27, 45, 70, .1); }
 .code-panel { border-radius: 1rem; padding: 2rem 1rem; color: #fff; background: linear-gradient(135deg, #123f70, #2472b8); }
 .attendance-code { font-size: clamp(3.75rem, 18vw, 8rem); line-height: 1.15; font-weight: 800; letter-spacing: .15em; font-variant-numeric: tabular-nums; }

@@ -176,7 +176,7 @@ Do not use these demo accounts on a public deployment. Set `SEED_DEMO_DATA=false
 
 From the sign-in page, students, teachers, and staff can create accounts with an email address. New accounts can sign in with either their email or username; the app does not currently send email verification messages. Students provide their roll number and can sign in immediately, but an administrator still needs to enroll them in classes. Teacher and staff accounts remain inactive until an administrator activates them. A staff account receives no module permissions until an administrator grants them under **Staff → Permissions**.
 
-Students can view only their own profile, classes, attendance, fees and payment status, exam results, timetable, and announcements. Their profile appears on the student dashboard; official records such as roll number and enrollments are managed by the academy.
+Students can view only their own profile, classes, attendance, fees and payment status, exam results, timetable, and announcements. Their dashboard includes upcoming exams and a weekly timetable preview. Students, teachers, and staff may optionally upload a profile photo during sign-up; administrators can add, replace, or remove photos from account management. Photos are stored outside the public static directory and served only to the account owner, that student's linked parent, administrators, and staff whose permissions cover the account. The same student photo appears on verified payment receipts. Official records such as roll number and enrollments are managed by the academy.
 
 ## Admin workflow
 
@@ -186,9 +186,23 @@ Schedule exams and enter marks for enrolled students under **Exams and results**
 
 ### Academy branding and accountant access
 
-Sign in as an administrator and open **Academy branding** to set the academy name and upload a PNG, JPG, or WebP logo (up to 2 MB). The name and logo appear on portal pages and verified payment receipts. The app stores the logo locally; the included Docker Compose setup uses a persistent volume for uploaded logos.
+Sign in as an administrator and open **Academy branding** to set the academy name and upload a PNG, JPG, or WebP logo (up to 2 MB). The name and logo appear on portal pages and verified payment receipts. The app stores logos and profile photos locally; the included Docker Compose setup uses a persistent volume for uploads.
 
 To give an accountant access, create a staff account with the job title **Accountant**, then open **Staff → Permissions** and grant **Manage fee invoices and payment channels, verify payments, and print approved receipts**. This finance permission allows the accountant to manage fees and print receipts for verified payments. Administrators retain full access and can grant other module permissions to staff as needed.
+
+## Public internet launch checklist
+
+The local XAMPP setup and Flask development server are for a trusted private network only. Do not expose them directly to the internet. Before inviting families or staff to an online portal:
+
+1. **Choose and secure a host.** Use a maintained container host or Linux VM, a supported MySQL-compatible managed database, and a domain you control. Keep the database on a private network; never publish its port.
+2. **Configure DNS and HTTPS.** Point the domain to the host, terminate TLS with the hosting provider or a maintained reverse proxy, and redirect HTTP to HTTPS. Configure the host firewall to accept public web traffic only; do not expose the Flask/Gunicorn or database ports directly.
+3. **Set private production configuration.** Store secrets in the provider's secret manager or a private environment file, not in Git or a Docker image. Set a unique random `SECRET_KEY`, strong separate database passwords, the production `DATABASE_URL`, the academy name, and `SESSION_COOKIE_SECURE=true`. Set `TRUST_PROXY=true` only if exactly one trusted reverse proxy is in front of the app, and prevent public access to the app port so clients cannot spoof forwarded headers.
+4. **Persist and protect files.** Attach durable storage to `/app/app/static/uploads` for academy logos and `/app/instance/profile_uploads` for private profile photos. Restrict storage access and include both locations in encrypted backups; profile photos contain personal information.
+5. **Create the initial administrator safely.** Set `SEED_DEMO_DATA=false`, a private `ADMIN_PASSWORD`, and optionally `ADMIN_USERNAME`. Run `python seed.py` once from the deployed app. Do not use demo credentials on the internet. Complete the admin's first-login password change, configure the academy name/logo, and review staff permissions.
+6. **Verify before launch.** Check `/health`, sign in as the administrator, test student/staff sign-up and approval, confirm that each role sees only permitted records, verify receipt printing, and confirm HTTPS and secure cookies in a browser. Use a test account and test data before importing real student records.
+7. **Operate the service.** Enable host and database security updates, monitor application/database health and error logs, set backup retention and alerting, and test a restore before relying on backups. Document who can access production and who responds to outages or suspected account exposure.
+
+For ongoing releases, deploy a reviewed image from the intended Git revision, let the container startup apply additive schema updates, check application and database health, and keep a rollback path. Back up the database and upload volume before upgrades. Do not run `seed.py` again with demo seeding enabled on a live academy.
 
 ## Optional online hosting with Docker
 
@@ -197,7 +211,7 @@ The repository includes Docker files for container-capable hosts. No cloud accou
 1. Install Docker Desktop (Windows) or Docker Engine (Linux) on the host.
 2. In the project folder, copy `.env.example` to `.env` and open `.env` in a text editor.
 3. Replace every `replace_...` value with private random values. Keep `MYSQL_PASSWORD` and the password inside `DATABASE_URL` identical. Keep `.env` private; it is excluded from Git.
-4. For a local container test, leave `SESSION_COOKIE_SECURE=false` and `TRUST_PROXY=false`. For public HTTPS hosting, set `SESSION_COOKIE_SECURE=true`; set `TRUST_PROXY=true` only when the host places exactly one trusted reverse proxy in front of this app. Mount persistent storage at `/app/app/static/uploads` on other container providers to retain the academy logo between deployments.
+4. For a local container test, leave `SESSION_COOKIE_SECURE=false` and `TRUST_PROXY=false`. For public HTTPS hosting, follow the launch checklist above, set `SESSION_COOKIE_SECURE=true`, and set `TRUST_PROXY=true` only when the host places exactly one trusted reverse proxy in front of this app. On other container providers, mount persistent storage at `/app/app/static/uploads` for logos and `/app/instance/profile_uploads` for private profile photos.
 5. From PowerShell or a terminal in the project folder, start the services:
 
    ```sh
@@ -221,7 +235,7 @@ Academy administrators can add country-specific payment channel names and instru
 
 ## Backup
 
-An administrator can use **Download database backup** in the sidebar. The app downloads a logical backup of all database tables; the **Restore database backup** page validates a prior backup and replaces the current data after explicit confirmation. The academy logo is stored separately from the database, so include `app/static/uploads` (or the Docker `academy_uploads` volume) in the server's file-backup routine. Store backups somewhere safe and private. Also maintain normal XAMPP/MySQL backups as part of the server's backup routine.
+An administrator can use **Download database backup** in the sidebar. The app downloads a logical backup of all database tables; the **Restore database backup** page validates a prior backup and replaces the current data after explicit confirmation. Academy logos and profile photos are stored separately from the database, so include `app/static/uploads` and `instance/profile_uploads` (or the Docker `academy_uploads` and `academy_profiles` volumes) in the server's file-backup routine. Store database and upload backups encrypted, access-restricted, and separately from the production host; periodically test restoring both together. Also maintain normal XAMPP/MySQL backups for local installations.
 
 ## Tests
 
@@ -229,4 +243,4 @@ An administrator can use **Download database backup** in the sidebar. The app do
 python -m pytest
 ```
 
-The tests use isolated SQLite databases for speed and cover attendance, email login and staff approval, student profile visibility, finance review and receipts, academy branding uploads, parent data isolation, exams/results, timetable conflicts, announcements, and permission enforcement.
+The tests use isolated SQLite databases for speed and cover attendance, email login and staff approval, private profile-photo uploads and access boundaries, student schedule previews, finance review and photo-bearing receipts, academy branding uploads, parent data isolation, exams/results, timetable conflicts, announcements, and permission enforcement.

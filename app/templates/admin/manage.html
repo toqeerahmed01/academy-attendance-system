@@ -10,7 +10,7 @@
 <div class="collapse {{ 'show' if item else '' }} mb-4" id="record-form">
   <div class="card"><div class="card-body">
     <h2 class="h5">{{ 'Edit' if item else 'Add' }} {{ singular|lower }}</h2>
-    <form method="post" class="row g-3">
+    <form method="post" class="row g-3" {% if entity in ('students', 'teachers', 'staff') %}enctype="multipart/form-data"{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       {% for field, label in fields %}
       <div class="col-md-6">
@@ -32,6 +32,19 @@
         {% endif %}
       </div>
       {% endfor %}
+      {% if entity in ('students', 'teachers', 'staff') %}
+      <div class="col-md-6">
+        <label class="form-label" for="profile_image">Profile photo</label>
+        <input class="form-control" type="file" id="profile_image" name="profile_image" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+        <div class="form-text">Optional. PNG, JPG, or WebP; maximum 2 MB.</div>
+        {% if item and item.user.profile %}
+          <div class="d-flex align-items-center gap-2 mt-2">
+            <img class="profile-avatar profile-avatar-small" src="{{ url_for('auth.profile_image', user_id=item.user_id) }}" alt="Current profile photo">
+            <label class="form-check-label"><input class="form-check-input" type="checkbox" name="remove_profile_image"> Remove current photo</label>
+          </div>
+        {% endif %}
+      </div>
+      {% endif %}
       <div class="col-12"><button class="btn btn-success">Save</button>
         {% if item %}<a class="btn btn-outline-secondary" href="{{ url_for('admin.manage', entity=entity) }}">Cancel</a>{% endif %}
       </div>

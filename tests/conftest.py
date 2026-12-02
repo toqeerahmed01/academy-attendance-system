@@ -11,6 +11,7 @@ def app(tmp_path):
         "SECRET_KEY": "test-key",
         "SQLALCHEMY_DATABASE_URI": "sqlite://",
         "ACADEMY_UPLOAD_FOLDER": str(tmp_path / "uploads"),
+        "ACADEMY_PROFILE_UPLOAD_FOLDER": str(tmp_path / "profile-uploads"),
         "ATTENDANCE_CODE_MINUTES": 10,
         "LATE_AFTER_MINUTES": 5,
     })

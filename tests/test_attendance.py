@@ -1,18 +1,35 @@
 from io import BytesIO
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+import os
+import struct
+import zlib
 
 import pytest
 
 from app import db, utcnow
 from app.admin.routes import _mysql_backup, _restore_mysql_backup
 from app.attendance import close_expired_sessions, close_session, generate_code, submit_code
+from app.image_uploads import save_image_upload
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, AttendanceSession, Enrollment, Exam,
     ExamResult, FeeInvoice, FeePayment, PaymentChannel, Permission, Setting, Staff,
-    Student, Subject, Teacher, TimetableEntry, User, UserPermission,
+    Student, Subject, Teacher, TimetableEntry, User, UserPermission, UserProfile,
 )
 from app.permissions import PERMISSIONS
 from werkzeug.datastructures import FileStorage
+
+
+def png_image():
+    def png_chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+        + png_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00"))
+        + png_chunk(b"IEND", b"")
+    )
 
 
 def create_academy():
@@ -127,7 +144,8 @@ def test_admin_can_create_student_account(client, app):
         "batch_id": "",
         "phone": "",
         "guardian": "",
-    })
+        "profile_image": (BytesIO(png_image()), "student.png"),
+    }, content_type="multipart/form-data")
 
     assert response.status_code == 302
     with app.app_context():
@@ -135,6 +153,31 @@ def test_admin_can_create_student_account(client, app):
         assert user.role == "student"
         assert user.must_change_password is True
         assert user.check_password("Temporary123!")
+        assert user.profile is not None
+        image_filename = user.profile.image_filename
+        user_id = user.id
+        student_id = user.student_profile.id
+    image_response = client.get(f"/profile/{user_id}/image")
+    assert image_response.status_code == 200
+    assert image_response.data == png_image()
+    image_response.close()
+    assert client.get(f"/static/uploads/{image_filename}").status_code == 404
+
+    response = client.post(f"/admin/manage/students?edit={student_id}", data={
+        "name": "New Student",
+        "username": "newstudent",
+        "password": "",
+        "email": "",
+        "roll_no": "R-100",
+        "batch_id": "",
+        "phone": "",
+        "guardian": "",
+        "remove_profile_image": "on",
+    }, content_type="multipart/form-data")
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(User, user_id).profile is None
+    assert not os.path.exists(os.path.join(app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], image_filename))
 
 
 def test_admin_can_edit_and_delete_teacher_when_user_id_differs(client, app):
@@ -244,19 +287,7 @@ def test_fee_invoice_payment_submission_and_admin_review(client, app):
 
 
 def test_admin_can_update_academy_branding_and_upload_logo(client, app):
-    import struct
-    import zlib
-
-    def png_chunk(kind, data):
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
-
-    image = (
-        b"\x89PNG\r\n\x1a\n"
-        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
-        + png_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00"))
-        + png_chunk(b"IEND", b"")
-    )
+    image = png_image()
     with app.app_context():
         admin = User(name="Admin", username="admin", role="admin")
         admin.set_password("AdminPassword123!")
@@ -306,6 +337,12 @@ def test_accountant_can_print_approved_receipts_without_admin_permissions(client
         student_user = db.session.get(User, student_user_id)
         accountant = User(name="Accountant", username="accountant", role="staff")
         accountant.set_password("AccountantPassword123!")
+        student_image = save_image_upload(
+            FileStorage(stream=BytesIO(png_image()), filename="student.png"),
+            app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"],
+            "profile-",
+        )
+        db.session.add(UserProfile(user=student_user, image_filename=student_image))
         finance_permission = Permission(
             name="manage_finance",
             description="Manage finance and print approved receipts",
@@ -335,6 +372,11 @@ def test_accountant_can_print_approved_receipts_without_admin_permissions(client
     response = client.get(f"/academic/payments/{payment_id}/receipt")
     assert response.status_code == 200
     assert b"Payment receipt" in response.data
+    image_url = f"/profile/{student_user_id}/image"
+    assert image_url.encode() in response.data
+    image_response = client.get(image_url)
+    assert image_response.status_code == 200
+    assert image_response.data == png_image()
     assert b"Silver Oak Academy" not in response.data
     assert client.get("/admin/manage/students").status_code == 403
     assert client.get(f"/admin/staff/{accountant_id}/permissions").status_code == 403
@@ -500,7 +542,8 @@ def test_student_can_self_register_and_sign_in(client, app):
         "roll_no": "SELF-100",
         "password": "StudentPassword123!",
         "confirm": "StudentPassword123!",
-    })
+        "profile_image": (BytesIO(png_image()), "student.png"),
+    }, content_type="multipart/form-data")
 
     assert response.status_code == 302
     with app.app_context():
@@ -509,6 +552,18 @@ def test_student_can_self_register_and_sign_in(client, app):
         assert user.is_active is True
         assert user.email == "self.student@example.com"
         assert user.student_profile.roll_no == "SELF-100"
+        assert user.profile is not None
+        assert user.profile.image_filename.startswith("profile-")
+        image_filename = user.profile.image_filename
+        user_id = user.id
+        other_user = User(name="Other Student", username="otherstudent", role="student")
+        other_user.set_password("OtherPassword123!")
+        db.session.add(other_user)
+        db.session.flush()
+        db.session.add(Student(user=other_user, roll_no="OTHER-100"))
+        db.session.add(UserProfile(user=other_user, image_filename=user.profile.image_filename))
+        other_user_id = other_user.id
+        db.session.commit()
 
     response = client.post("/login", data={
         "username": "SELF.STUDENT@EXAMPLE.COM",
@@ -517,6 +572,13 @@ def test_student_can_self_register_and_sign_in(client, app):
     assert response.status_code == 302
     with client.session_transaction() as session:
         assert "_user_id" in session
+    assert b"Your profile photo" in client.get("/student/").data
+    image_response = client.get(f"/profile/{user_id}/image")
+    assert image_response.status_code == 200
+    assert image_response.data == png_image()
+    assert image_response.headers["Cache-Control"] == "private, no-store"
+    assert client.get(f"/static/uploads/{image_filename}").status_code == 404
+    assert client.get(f"/profile/{other_user_id}/image").status_code == 403
 
 
 def test_self_registered_teacher_requires_admin_activation(client, app):
@@ -651,6 +713,64 @@ def test_student_dashboard_shows_own_profile_and_school_data(client, app):
     assert client.get("/academic/announcements").status_code == 200
 
 
+def test_student_dashboard_schedules_only_enrolled_class_subject_pairs(client, app):
+    _student_user, student, _session = create_academy()
+    student_id = student.id
+    with app.app_context():
+        student = db.session.get(Student, student_id)
+        admin = User.query.filter_by(role="admin").one()
+        teacher = Teacher.query.filter_by(user_id=User.query.filter_by(username="teacher").one().id).one()
+        academy_class = AcademyClass.query.filter_by(name="Class A").one()
+        science = Subject.query.filter_by(name="Science").one()
+        other_class = AcademyClass(name="Class B")
+        history = Subject(name="History")
+        db.session.add_all([other_class, history])
+        db.session.flush()
+        exam_date = date.today() + timedelta(days=5)
+        db.session.add_all([
+            Exam(
+                academy_class=academy_class, subject=science, title="Science Final",
+                exam_date=exam_date, total_marks=100, created_by=admin,
+            ),
+            Exam(
+                academy_class=academy_class, subject=history, title="History Final",
+                exam_date=exam_date, total_marks=100, created_by=admin,
+            ),
+            Exam(
+                academy_class=other_class, subject=science, title="Other Class Final",
+                exam_date=exam_date, total_marks=100, created_by=admin,
+            ),
+        ])
+        db.session.add_all([
+            TimetableEntry(
+                academy_class=academy_class, subject=science, teacher=teacher,
+                weekday=0, start_time=datetime.strptime("09:00", "%H:%M").time(),
+                end_time=datetime.strptime("10:00", "%H:%M").time(),
+            ),
+            TimetableEntry(
+                academy_class=academy_class, subject=history, teacher=teacher,
+                weekday=1, start_time=datetime.strptime("10:00", "%H:%M").time(),
+                end_time=datetime.strptime("11:00", "%H:%M").time(),
+            ),
+            TimetableEntry(
+                academy_class=other_class, subject=science, teacher=teacher,
+                weekday=2, start_time=datetime.strptime("11:00", "%H:%M").time(),
+                end_time=datetime.strptime("12:00", "%H:%M").time(),
+            ),
+        ])
+        db.session.commit()
+
+    client.post("/login", data={"username": "student", "password": "StudentPassword123!"})
+    response = client.get("/student/")
+    assert response.status_code == 200
+    assert b"Science Final" in response.data
+    assert b"History Final" not in response.data
+    assert b"Other Class Final" not in response.data
+    assert b"Class A" in response.data
+    assert b"Class B" not in response.data
+    assert b"Weekly timetable" in response.data
+
+
 def test_self_registration_rejects_mismatched_passwords(client, app):
     response = client.post("/register/student", data={
         "name": "Mismatched Student",
@@ -730,7 +850,7 @@ def test_logical_backup_restores_older_backups_without_new_academic_tables(app):
     payload = json.loads(_mysql_backup().getvalue())
     for table in (
         "parent_students", "payment_channel", "fee_invoice", "fee_payment",
-        "exam", "exam_result", "timetable_entry", "announcement",
+        "exam", "exam_result", "timetable_entry", "announcement", "user_profile",
     ):
         payload["tables"].pop(table, None)
 

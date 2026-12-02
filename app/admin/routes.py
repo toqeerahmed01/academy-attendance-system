@@ -4,11 +4,9 @@ import csv
 import io
 import json
 import os
-import re
 import sqlite3
 import tempfile
 from datetime import date, datetime, time, timedelta
-from uuid import uuid4
 
 from flask import (
     abort, current_app, flash, make_response, redirect, render_template, request,
@@ -20,10 +18,11 @@ from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app import db, utcnow
+from app.image_uploads import image_path, remove_image, save_image_upload
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, AttendanceSession, AuditLog, Batch,
     Enrollment, Exam, FeeInvoice, Permission, Setting, Staff, Student, Subject, Teacher, User,
-    UserPermission, log_action,
+    UserPermission, UserProfile, log_action,
 )
 from app.permissions import PERMISSIONS
 from app.security import admin_required, permission_required
@@ -84,33 +83,7 @@ def _label(entity, item):
 
 
 def _logo_path(filename):
-    if not filename or not re.fullmatch(r"[a-f0-9]{32}\.(?:png|jpe?g|webp)", filename):
-        return None
-    return os.path.join(current_app.config["ACADEMY_UPLOAD_FOLDER"], filename)
-
-
-def _logo_extension(upload):
-    extension = os.path.splitext(upload.filename)[1].lower()
-    if extension not in (".png", ".jpg", ".jpeg", ".webp"):
-        raise ValueError("Upload a PNG, JPG, or WebP logo.")
-
-    upload.stream.seek(0, os.SEEK_END)
-    size = upload.stream.tell()
-    upload.stream.seek(0)
-    if size == 0 or size > 2 * 1024 * 1024:
-        raise ValueError("The logo must be smaller than 2 MB.")
-
-    header = upload.stream.read(12)
-    upload.stream.seek(0)
-    signatures = {
-        ".png": header.startswith(b"\x89PNG\r\n\x1a\n"),
-        ".jpg": header.startswith(b"\xff\xd8\xff"),
-        ".jpeg": header.startswith(b"\xff\xd8\xff"),
-        ".webp": header[:4] == b"RIFF" and header[8:12] == b"WEBP",
-    }
-    if not signatures[extension]:
-        raise ValueError("The file contents do not match the selected image type.")
-    return extension
+    return image_path(current_app.config["ACADEMY_UPLOAD_FOLDER"], filename)
 
 
 def _save_setting(key, value):
@@ -119,15 +92,6 @@ def _save_setting(key, value):
         db.session.add(Setting(key=key, value=value))
     else:
         setting.value = value
-
-
-def _remove_logo_file(filename):
-    path = _logo_path(filename)
-    if path and os.path.exists(path):
-        try:
-            os.remove(path)
-        except OSError:
-            current_app.logger.exception("Could not remove the previous academy logo.")
 
 
 @bp.get("/branding/logo/<filename>")
@@ -157,26 +121,20 @@ def branding_settings():
             flash("Choose a new logo or remove the current logo, not both.", "danger")
         else:
             try:
-                extension = _logo_extension(upload) if has_upload else None
+                new_logo = save_image_upload(
+                    upload, current_app.config["ACADEMY_UPLOAD_FOLDER"]
+                ) if has_upload else None
             except ValueError as error:
                 flash(str(error), "danger")
+            except OSError:
+                current_app.logger.exception("Could not save the uploaded academy logo.")
+                flash("The logo could not be saved. Check the upload folder permissions.", "danger")
+                return render_template(
+                    "admin/branding.html",
+                    academy_name_value=name,
+                    current_logo=Setting.get_value("academy_logo", ""),
+                ), 500
             else:
-                new_logo = f"{uuid4().hex}{extension}" if extension else None
-                new_path = _logo_path(new_logo) if new_logo else None
-                if upload and new_path:
-                    try:
-                        os.makedirs(current_app.config["ACADEMY_UPLOAD_FOLDER"], exist_ok=True)
-                        upload.save(new_path)
-                    except OSError:
-                        _remove_logo_file(new_logo)
-                        current_app.logger.exception("Could not save the uploaded academy logo.")
-                        flash("The logo could not be saved. Check the upload folder permissions.", "danger")
-                        return render_template(
-                            "admin/branding.html",
-                            academy_name_value=name,
-                            current_logo=Setting.get_value("academy_logo", ""),
-                        ), 500
-
                 logo_value = new_logo if has_upload else ("" if remove_logo else current_logo)
                 try:
                     _save_setting("academy_name", name)
@@ -186,11 +144,11 @@ def branding_settings():
                     db.session.commit()
                 except SQLAlchemyError:
                     db.session.rollback()
-                    _remove_logo_file(new_logo)
+                    remove_image(current_app.config["ACADEMY_UPLOAD_FOLDER"], new_logo)
                     raise
 
                 if current_logo and current_logo != logo_value:
-                    _remove_logo_file(current_logo)
+                    remove_image(current_app.config["ACADEMY_UPLOAD_FOLDER"], current_logo)
                 flash("Academy branding updated.", "success")
                 return redirect(url_for("admin.branding_settings"))
 
@@ -319,11 +277,22 @@ def manage(entity):
     item = _entries(entity).filter_by(id=item_id).first() if item_id else None
     if item_id and item is None:
         abort(404)
+    profile_image_upload = request.files.get("profile_image")
+    saved_profile_image = None
+    old_profile_image = (
+        item.user.profile.image_filename
+        if item and entity in ("students", "teachers", "staff") and item.user.profile
+        else None
+    )
 
     if request.method == "POST":
         creating = item is None
         try:
             if entity in ("students", "teachers", "staff"):
+                has_profile_image = bool(profile_image_upload and profile_image_upload.filename)
+                remove_profile_image = request.form.get("remove_profile_image") == "on"
+                if has_profile_image and remove_profile_image:
+                    raise ValueError("Choose a new profile image or remove the current image, not both.")
                 name = request.form.get("name", "").strip()
                 username = request.form.get("username", "").strip()
                 password = request.form.get("password", "")
@@ -375,6 +344,17 @@ def manage(entity):
                     profile = item or Staff(user_id=user.id)
                     profile.title = request.form.get("title", "").strip()
                     db.session.add(profile)
+                if has_profile_image:
+                    saved_profile_image = save_image_upload(
+                        profile_image_upload,
+                        current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"],
+                        "profile-",
+                    )
+                    user_profile = user.profile or UserProfile(user=user)
+                    user_profile.image_filename = saved_profile_image
+                    db.session.add(user_profile)
+                elif remove_profile_image and user.profile:
+                    db.session.delete(user.profile)
             elif entity == "classes":
                 item = item or AcademyClass()
                 item.name = request.form.get("name", "").strip()
@@ -407,14 +387,37 @@ def manage(entity):
             description = username if entity in ("students", "teachers", "staff") else str(item_id or item.id)
             log_action(current_user, f"{'created' if creating else 'updated'} {entity}", description)
             db.session.commit()
+            if old_profile_image and old_profile_image != saved_profile_image:
+                remove_image(
+                    current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], old_profile_image, "profile-"
+                )
             flash(f"{SINGULAR[entity]} {'created' if creating else 'updated'}.", "success")
             return redirect(url_for("admin.manage", entity=entity))
         except ValueError as error:
             db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_profile_image, "profile-"
+            )
             flash(str(error), "danger")
         except IntegrityError:
             db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_profile_image, "profile-"
+            )
             flash("That value conflicts with an existing record or a related record prevents the change.", "danger")
+        except OSError:
+            db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_profile_image, "profile-"
+            )
+            current_app.logger.exception("Could not save the uploaded profile image.")
+            flash("The profile image could not be saved. Check the upload folder permissions.", "danger")
+        except SQLAlchemyError:
+            db.session.rollback()
+            remove_image(
+                current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], saved_profile_image, "profile-"
+            )
+            raise
 
     query = _entries(entity)
     search = request.args.get("q", "").strip()
@@ -457,15 +460,20 @@ def delete_item(entity, item_id):
     _require({"students": "manage_students", "teachers": "manage_teachers",
               "staff": "manage_staff"}.get(entity, "manage_classes"))
     item = _entries(entity).filter_by(id=item_id).first_or_404()
+    profile_image_filename = None
     try:
         if entity in ("students", "teachers", "staff"):
             user = item.user
+            profile_image_filename = user.profile.image_filename if user.profile else None
             db.session.delete(item)
             db.session.delete(user)
         else:
             db.session.delete(item)
         log_action(current_user, f"deleted {entity}", str(item_id))
         db.session.commit()
+        remove_image(
+            current_app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"], profile_image_filename, "profile-"
+        )
         flash("Record deleted.", "success")
     except IntegrityError:
         db.session.rollback()
@@ -721,6 +729,7 @@ def restore():
             destination.close()
         engine.dispose()
         db.session.remove()
+        db.create_all()
         restored_actor = db.session.get(User, actor_id)
         if restored_actor:
             log_action(restored_actor, "restored database backup", uploaded.filename[:160])

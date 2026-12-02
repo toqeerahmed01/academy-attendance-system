@@ -19,6 +19,8 @@
     .details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 2rem; }
     .detail-label { display: block; margin-bottom: .25rem; color: #69798d; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
     .detail-value { overflow-wrap: anywhere; font-weight: 600; }
+    .student-detail { display: flex; align-items: center; gap: .75rem; }
+    .student-photo { width: 3.5rem; height: 3.5rem; border-radius: .65rem; object-fit: cover; }
     .receipt-footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; color: #69798d; font-size: .85rem; }
     .actions { max-width: 760px; margin: 0 auto 1rem; display: flex; justify-content: space-between; gap: .75rem; }
     .actions a, .actions button { padding: .65rem 1rem; border: 1px solid #173a63; border-radius: .5rem; background: #173a63; color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
@@ -60,7 +62,12 @@
     <section class="details" aria-label="Payment details">
       <div><span class="detail-label">Receipt number</span><span class="detail-value">RCPT-{{ "%08d"|format(payment.id) }}</span></div>
       <div><span class="detail-label">Verified on</span><span class="detail-value">{{ payment.reviewed_at|localtime }}</span></div>
-      <div><span class="detail-label">Student</span><span class="detail-value">{{ payment.invoice.student.user.name }}</span></div>
+      <div><span class="detail-label">Student</span><span class="detail-value student-detail">
+        {% if payment.invoice.student.user.profile %}
+        <img class="student-photo" src="{{ url_for('auth.profile_image', user_id=payment.invoice.student.user_id) }}" alt="{{ payment.invoice.student.user.name }} profile photo">
+        {% endif %}
+        {{ payment.invoice.student.user.name }}
+      </span></div>
       <div><span class="detail-label">Roll number</span><span class="detail-value">{{ payment.invoice.student.roll_no }}</span></div>
       <div><span class="detail-label">Invoice</span><span class="detail-value">{{ payment.invoice.invoice_number }}</span></div>
       <div><span class="detail-label">Fee description</span><span class="detail-value">{{ payment.invoice.title }}</span></div>

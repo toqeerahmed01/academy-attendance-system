@@ -30,6 +30,8 @@ def create_app(test_config=None):
         app.config.update(test_config)
     if not app.config.get("ACADEMY_UPLOAD_FOLDER"):
         app.config["ACADEMY_UPLOAD_FOLDER"] = os.path.join(app.static_folder, "uploads")
+    if not app.config.get("ACADEMY_PROFILE_UPLOAD_FOLDER"):
+        app.config["ACADEMY_PROFILE_UPLOAD_FOLDER"] = os.path.join(app.instance_path, "profile_uploads")
     if app.config.get("ACADEMY_LAN_SUBNET"):
         import ipaddress
         ipaddress.ip_network(app.config["ACADEMY_LAN_SUBNET"], strict=False)

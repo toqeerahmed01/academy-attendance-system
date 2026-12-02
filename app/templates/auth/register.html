@@ -9,7 +9,7 @@
     {% else %}
       <p class="text-muted mb-4">Use your email or username to sign in. Ask the academy to enroll you in your classes.</p>
     {% endif %}
-    <form method="post" class="row g-3">
+    <form method="post" class="row g-3" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="col-12">
         <label class="form-label" for="name">Full name</label>
@@ -40,6 +40,11 @@
       <div class="col-12">
         <label class="form-label" for="phone">Phone <span class="text-muted">(optional)</span></label>
         <input class="form-control" type="tel" id="phone" name="phone" maxlength="30" value="{{ request.form.get('phone', '') }}" autocomplete="tel">
+      </div>
+      <div class="col-12">
+        <label class="form-label" for="profile_image">Profile photo <span class="text-muted">(optional)</span></label>
+        <input class="form-control" type="file" id="profile_image" name="profile_image" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+        <div class="form-text">PNG, JPG, or WebP; maximum 2 MB. Your photo is visible only to you, your linked parent, and authorized academy staff.</div>
       </div>
       <div class="col-12">
         <label class="form-label" for="password">Password</label>

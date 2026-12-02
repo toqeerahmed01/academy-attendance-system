@@ -32,7 +32,9 @@ services:
       - "${HOST_PORT:-8080}:8000"
     volumes:
       - academy_uploads:/app/app/static/uploads
+      - academy_profiles:/app/instance/profile_uploads
 
 volumes:
   academy_mysql_data:
   academy_uploads:
+  academy_profiles:
