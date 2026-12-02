@@ -3,15 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{{ config.ACADEMY_NAME }}{% endblock %}</title>
+  <title>{% block title %}{{ academy_name }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
 <body>
 {% if current_user.is_authenticated %}
-<nav class="navbar navbar-dark bg-primary">
+<nav class="navbar navbar-dark bg-primary app-navbar">
   <div class="container-fluid">
-    <a class="navbar-brand fw-semibold" href="{{ url_for('auth.home') }}">{{ config.ACADEMY_NAME }}</a>
+    <a class="navbar-brand fw-semibold d-flex align-items-center gap-2" href="{{ url_for('auth.home') }}">
+      {% if academy_logo %}
+        <img class="academy-logo" src="{{ url_for('admin.academy_logo', filename=academy_logo) }}" alt="">
+      {% else %}
+        <span class="academy-mark" aria-hidden="true">{{ academy_name[:1]|upper }}</span>
+      {% endif %}
+      <span class="text-truncate">{{ academy_name }}</span>
+    </a>
     <span class="navbar-text text-white">{{ current_user.name }}</span>
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -48,6 +55,7 @@
           {% endif %}
         {% endfor %}
         {% if current_user.role == 'admin' %}
+          <a href="{{ url_for('admin.branding_settings') }}">Academy branding</a>
           <a href="{{ url_for('admin.audit') }}">Audit log</a>
           <a href="{{ url_for('admin.backup') }}">Download database backup</a>
           <a href="{{ url_for('admin.restore') }}">Restore database backup</a>
@@ -77,6 +85,14 @@
     <main class="col-lg-10 px-3 px-md-4 py-4">
 {% else %}
 <main class="container py-5">
+  <div class="academy-login-brand">
+    {% if academy_logo %}
+      <img class="academy-logo" src="{{ url_for('admin.academy_logo', filename=academy_logo) }}" alt="">
+    {% else %}
+      <span class="academy-mark" aria-hidden="true">{{ academy_name[:1]|upper }}</span>
+    {% endif %}
+    <span>{{ academy_name }}</span>
+  </div>
 {% endif %}
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% for category, message in messages %}

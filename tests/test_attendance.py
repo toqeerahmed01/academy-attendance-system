@@ -8,8 +8,8 @@ from app.admin.routes import _mysql_backup, _restore_mysql_backup
 from app.attendance import close_expired_sessions, close_session, generate_code, submit_code
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, AttendanceSession, Enrollment, Exam,
-    ExamResult, FeeInvoice, FeePayment, PaymentChannel, Setting, Student, Subject,
-    Teacher, TimetableEntry, User,
+    ExamResult, FeeInvoice, FeePayment, PaymentChannel, Permission, Setting, Staff,
+    Student, Subject, Teacher, TimetableEntry, User, UserPermission,
 )
 from werkzeug.datastructures import FileStorage
 
@@ -231,13 +231,115 @@ def test_fee_invoice_payment_submission_and_admin_review(client, app):
     client.post("/logout")
     client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
     payment_id = FeePayment.query.one().id
+    assert client.get(f"/academic/payments/{payment_id}/receipt").status_code == 404
     response = client.post(f"/academic/payments/{payment_id}/review", data={"action": "approve"})
     assert response.status_code == 302
     with app.app_context():
         payment = FeePayment.query.one()
         assert payment.status == "paid"
         assert payment.invoice.amount == payment.amount
+    assert client.get(f"/academic/payments/{payment_id}/receipt").status_code == 200
     assert client.get("/academic/fees").status_code == 200
+
+
+def test_admin_can_update_academy_branding_and_upload_logo(client, app):
+    import struct
+    import zlib
+
+    def png_chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+    image = (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+        + png_chunk(b"IDAT", zlib.compress(b"\x00\x00\x00\x00\x00"))
+        + png_chunk(b"IEND", b"")
+    )
+    with app.app_context():
+        admin = User(name="Admin", username="admin", role="admin")
+        admin.set_password("AdminPassword123!")
+        db.session.add(admin)
+        db.session.commit()
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+
+    response = client.post("/admin/settings/branding", data={
+        "academy_name": "Silver Oak Academy",
+        "logo": (BytesIO(image), "academy-logo.png"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 302
+    with app.app_context():
+        logo_name = Setting.get_value("academy_logo")
+        assert Setting.get_value("academy_name") == "Silver Oak Academy"
+        assert len(logo_name) == 36 and logo_name.endswith(".png")
+    response = client.get("/admin/")
+    assert b"Silver Oak Academy" in response.data
+    assert client.get(f"/admin/branding/logo/{logo_name}").data == image
+
+    response = client.post("/admin/settings/branding", data={
+        "academy_name": "Invalid change",
+        "logo": (BytesIO(b"<svg></svg>"), "logo.svg"),
+    }, content_type="multipart/form-data")
+    assert response.status_code == 200
+    with app.app_context():
+        assert Setting.get_value("academy_name") == "Silver Oak Academy"
+        assert Setting.get_value("academy_logo") == logo_name
+
+    response = client.post("/admin/settings/branding", data={
+        "academy_name": "Silver Oak Academy",
+        "remove_logo": "on",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        assert Setting.get_value("academy_logo") == ""
+    assert client.get(f"/admin/branding/logo/{logo_name}").status_code == 404
+
+
+def test_accountant_can_print_approved_receipts_without_admin_permissions(client, app):
+    student_user, student, _session = create_academy()
+    student_id = student.id
+    student_user_id = student_user.id
+    with app.app_context():
+        admin = User.query.filter_by(role="admin").one()
+        student = db.session.get(Student, student_id)
+        student_user = db.session.get(User, student_user_id)
+        accountant = User(name="Accountant", username="accountant", role="staff")
+        accountant.set_password("AccountantPassword123!")
+        finance_permission = Permission(
+            name="manage_finance",
+            description="Manage finance and print approved receipts",
+        )
+        db.session.add_all([accountant, finance_permission])
+        db.session.flush()
+        db.session.add_all([
+            Staff(user=accountant, title="Accountant"),
+            UserPermission(user=accountant, permission=finance_permission, allowed=True),
+        ])
+        invoice = FeeInvoice(
+            invoice_number="INV-RECEIPT-001", student=student, title="Tuition",
+            amount=100, currency="USD",
+        )
+        channel = PaymentChannel(name="Bank transfer", instructions="Transfer details")
+        db.session.add_all([invoice, channel])
+        db.session.flush()
+        payment = FeePayment(
+            invoice=invoice, channel=channel, amount=100, reference="BANK-RECEIPT-1",
+            status="paid", submitted_by=student.user, reviewed_by=admin, reviewed_at=utcnow(),
+        )
+        db.session.add(payment)
+        db.session.commit()
+        payment_id, accountant_id = payment.id, accountant.id
+
+    client.post("/login", data={"username": "accountant", "password": "AccountantPassword123!"})
+    response = client.get(f"/academic/payments/{payment_id}/receipt")
+    assert response.status_code == 200
+    assert b"Payment receipt" in response.data
+    assert b"Silver Oak Academy" not in response.data
+    assert client.get("/admin/manage/students").status_code == 403
+    assert client.get(f"/admin/staff/{accountant_id}/permissions").status_code == 403
+    client.post("/logout")
+    client.post("/login", data={"username": "student", "password": "StudentPassword123!"})
+    assert client.get(f"/academic/payments/{payment_id}/receipt").status_code == 403
 
 
 def test_parent_account_only_sees_linked_students(client, app):

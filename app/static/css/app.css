@@ -1,16 +1,32 @@
 :root {
-  --academy-primary: #164e8a;
-  --academy-ink: #203047;
-  --academy-muted: #68778c;
+  --academy-primary: #173a63;
+  --academy-accent: #1d8a78;
+  --academy-ink: #1f2f43;
+  --academy-muted: #69798d;
+  --academy-border: #e2e8f0;
 }
 
-body { background: #f5f7fb; color: var(--academy-ink); }
-.navbar.bg-primary { background-color: var(--academy-primary) !important; }
-.sidebar { min-height: calc(100vh - 56px); background: #fff; border-right: 1px solid #e3e8ef; }
-.sidebar a { display: block; color: #35465d; padding: .55rem .7rem; margin: .1rem 0; border-radius: .4rem; text-decoration: none; }
+body { background: #f3f6fa; color: var(--academy-ink); font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.app-navbar { background-color: var(--academy-primary) !important; box-shadow: 0 2px 12px rgba(19, 43, 71, .16); }
+.navbar-brand { max-width: min(60vw, 34rem); }
+.academy-logo { width: 2.5rem; height: 2.5rem; object-fit: contain; border-radius: .55rem; background: #fff; padding: .15rem; }
+.academy-mark { display: inline-flex; width: 2.5rem; height: 2.5rem; align-items: center; justify-content: center; border-radius: .55rem; background: #fff; color: var(--academy-primary); font-size: 1.15rem; font-weight: 800; }
+.academy-login-brand { display: flex; align-items: center; justify-content: center; gap: .75rem; margin: 0 auto 1.5rem; color: var(--academy-primary); font-size: 1.2rem; font-weight: 700; }
+.sidebar { min-height: calc(100vh - 56px); background: #fff; border-right: 1px solid var(--academy-border); padding-inline: 1rem; }
+.sidebar a { display: block; color: #35465d; padding: .6rem .75rem; margin: .15rem 0; border-radius: .55rem; text-decoration: none; transition: background-color .15s ease, color .15s ease; }
 .sidebar a:hover { color: var(--academy-primary); background: #edf4fb; }
-.metric-card { border: 0; box-shadow: 0 2px 10px rgba(27, 45, 70, .06); }
-.login-card { max-width: 470px; margin-top: 5vh; }
+.sidebar .text-uppercase { letter-spacing: .08em; }
+.metric-card { border: 1px solid rgba(226, 232, 240, .8); border-radius: .9rem; box-shadow: 0 3px 14px rgba(27, 45, 70, .055); }
+.metric-card .display-6 { color: var(--academy-primary); font-size: clamp(1.7rem, 3vw, 2.2rem); }
+.card { border-color: var(--academy-border); border-radius: .85rem; box-shadow: 0 2px 10px rgba(27, 45, 70, .035); }
+.btn { border-radius: .55rem; font-weight: 600; }
+.btn-primary { --bs-btn-bg: var(--academy-primary); --bs-btn-border-color: var(--academy-primary); --bs-btn-hover-bg: #102e50; --bs-btn-hover-border-color: #102e50; }
+.form-control, .form-select { border-color: #d7e0eb; border-radius: .55rem; }
+.form-control:focus, .form-select:focus { border-color: var(--academy-accent); box-shadow: 0 0 0 .2rem rgba(29, 138, 120, .15); }
+.table > thead { background: #f6f8fb; color: #42536a; }
+.dashboard-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.5rem; }
+.eyebrow { color: var(--academy-accent); font-size: .75rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.login-card { max-width: 470px; margin-top: 2vh; border: 0; box-shadow: 0 14px 40px rgba(27, 45, 70, .1); }
 .code-panel { border-radius: 1rem; padding: 2rem 1rem; color: #fff; background: linear-gradient(135deg, #123f70, #2472b8); }
 .attendance-code { font-size: clamp(3.75rem, 18vw, 8rem); line-height: 1.15; font-weight: 800; letter-spacing: .15em; font-variant-numeric: tabular-nums; }
 .code-input { max-width: 18rem; font-size: 1.15rem; letter-spacing: .15em; }

@@ -129,8 +129,12 @@ def fees():
     invoices = FeeInvoice.query.order_by(FeeInvoice.created_at.desc()).limit(200).all()
     students = Student.query.join(User).order_by(User.name).all()
     payments = FeePayment.query.filter_by(status="pending").order_by(FeePayment.created_at).all()
+    confirmed_payments = FeePayment.query.filter_by(status="paid").order_by(
+        FeePayment.reviewed_at.desc()
+    ).limit(100).all()
     return render_template(
         "academic/fees.html", invoices=invoices, students=students, payments=payments,
+        confirmed_payments=confirmed_payments,
         invoice_status=_invoice_status,
     )
 
@@ -276,6 +280,15 @@ def review_payment(payment_id):
     db.session.commit()
     flash("Payment review saved.", "success")
     return redirect(url_for("academic.fees"))
+
+
+@bp.get("/payments/<int:payment_id>/receipt")
+@permission_required("manage_finance")
+def payment_receipt(payment_id):
+    payment = db.session.get(FeePayment, payment_id)
+    if payment is None or payment.status != "paid":
+        abort(404)
+    return render_template("academic/payment_receipt.html", payment=payment)
 
 
 @bp.route("/exams", methods=["GET", "POST"])

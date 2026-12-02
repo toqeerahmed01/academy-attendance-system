@@ -4,11 +4,16 @@ import csv
 import io
 import json
 import os
+import re
 import sqlite3
 import tempfile
 from datetime import date, datetime, time, timedelta
+from uuid import uuid4
 
-from flask import abort, flash, make_response, redirect, render_template, request, send_file, url_for
+from flask import (
+    abort, current_app, flash, make_response, redirect, render_template, request,
+    send_file, send_from_directory, url_for,
+)
 from flask_login import current_user, login_required
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import or_
@@ -17,7 +22,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app import db, utcnow
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, AttendanceSession, AuditLog, Batch,
-    Enrollment, Exam, FeeInvoice, Permission, Staff, Student, Subject, Teacher, User,
+    Enrollment, Exam, FeeInvoice, Permission, Setting, Staff, Student, Subject, Teacher, User,
     UserPermission, log_action,
 )
 from app.permissions import PERMISSIONS
@@ -69,11 +74,133 @@ def _entries(entity):
 
 
 def _label(entity, item):
-    if entity in ("students", "teachers", "staff"):
+    if entity in ("students", "teachers"):
         return item.user.name
+    if entity == "staff":
+        return f"{item.user.name} — {item.title}" if item.title else item.user.name
     if entity == "enrollments":
         return f"{item.student.roll_no} — {item.academy_class.name} — {item.subject.name}"
     return item.name
+
+
+def _logo_path(filename):
+    if not filename or not re.fullmatch(r"[a-f0-9]{32}\.(?:png|jpe?g|webp)", filename):
+        return None
+    return os.path.join(current_app.config["ACADEMY_UPLOAD_FOLDER"], filename)
+
+
+def _logo_extension(upload):
+    extension = os.path.splitext(upload.filename)[1].lower()
+    if extension not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise ValueError("Upload a PNG, JPG, or WebP logo.")
+
+    upload.stream.seek(0, os.SEEK_END)
+    size = upload.stream.tell()
+    upload.stream.seek(0)
+    if size == 0 or size > 2 * 1024 * 1024:
+        raise ValueError("The logo must be smaller than 2 MB.")
+
+    header = upload.stream.read(12)
+    upload.stream.seek(0)
+    signatures = {
+        ".png": header.startswith(b"\x89PNG\r\n\x1a\n"),
+        ".jpg": header.startswith(b"\xff\xd8\xff"),
+        ".jpeg": header.startswith(b"\xff\xd8\xff"),
+        ".webp": header[:4] == b"RIFF" and header[8:12] == b"WEBP",
+    }
+    if not signatures[extension]:
+        raise ValueError("The file contents do not match the selected image type.")
+    return extension
+
+
+def _save_setting(key, value):
+    setting = Setting.query.filter_by(key=key).first()
+    if setting is None:
+        db.session.add(Setting(key=key, value=value))
+    else:
+        setting.value = value
+
+
+def _remove_logo_file(filename):
+    path = _logo_path(filename)
+    if path and os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            current_app.logger.exception("Could not remove the previous academy logo.")
+
+
+@bp.get("/branding/logo/<filename>")
+def academy_logo(filename):
+    if not _logo_path(filename) or Setting.get_value("academy_logo") != filename:
+        abort(404)
+    return send_from_directory(
+        current_app.config["ACADEMY_UPLOAD_FOLDER"], filename, max_age=3600,
+    )
+
+
+@bp.route("/settings/branding", methods=["GET", "POST"])
+@admin_required
+def branding_settings():
+    current_name = Setting.get_value("academy_name", current_app.config["ACADEMY_NAME"])
+    current_logo = Setting.get_value("academy_logo", "")
+
+    if request.method == "POST":
+        name = request.form.get("academy_name", "").strip()
+        upload = request.files.get("logo")
+        has_upload = bool(upload and upload.filename)
+        remove_logo = request.form.get("remove_logo") == "on"
+
+        if not name or len(name) > 120:
+            flash("Enter an academy name of 1 to 120 characters.", "danger")
+        elif has_upload and remove_logo:
+            flash("Choose a new logo or remove the current logo, not both.", "danger")
+        else:
+            try:
+                extension = _logo_extension(upload) if has_upload else None
+            except ValueError as error:
+                flash(str(error), "danger")
+            else:
+                new_logo = f"{uuid4().hex}{extension}" if extension else None
+                new_path = _logo_path(new_logo) if new_logo else None
+                if upload and new_path:
+                    try:
+                        os.makedirs(current_app.config["ACADEMY_UPLOAD_FOLDER"], exist_ok=True)
+                        upload.save(new_path)
+                    except OSError:
+                        _remove_logo_file(new_logo)
+                        current_app.logger.exception("Could not save the uploaded academy logo.")
+                        flash("The logo could not be saved. Check the upload folder permissions.", "danger")
+                        return render_template(
+                            "admin/branding.html",
+                            academy_name_value=name,
+                            current_logo=Setting.get_value("academy_logo", ""),
+                        ), 500
+
+                logo_value = new_logo if has_upload else ("" if remove_logo else current_logo)
+                try:
+                    _save_setting("academy_name", name)
+                    if has_upload or remove_logo:
+                        _save_setting("academy_logo", logo_value)
+                    log_action(current_user, "updated academy branding", name)
+                    db.session.commit()
+                except SQLAlchemyError:
+                    db.session.rollback()
+                    _remove_logo_file(new_logo)
+                    raise
+
+                if current_logo and current_logo != logo_value:
+                    _remove_logo_file(current_logo)
+                flash("Academy branding updated.", "success")
+                return redirect(url_for("admin.branding_settings"))
+
+        return render_template(
+            "admin/branding.html", academy_name_value=name, current_logo=current_logo,
+        )
+
+    return render_template(
+        "admin/branding.html", academy_name_value=current_name, current_logo=current_logo,
+    )
 
 
 def _mysql_backup():

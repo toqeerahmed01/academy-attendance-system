@@ -176,6 +176,11 @@ class Setting(db.Model):
     key = db.Column(db.String(80), unique=True, nullable=False)
     value = db.Column(db.String(255), nullable=False)
 
+    @classmethod
+    def get_value(cls, key, default=None):
+        setting = cls.query.filter_by(key=key).first()
+        return setting.value if setting else default
+
 
 class PaymentChannel(db.Model):
     id = db.Column(db.Integer, primary_key=True)

@@ -1,5 +1,6 @@
 """Flask application factory and extension setup."""
 
+import os
 from datetime import datetime, timezone
 
 from flask import Flask, jsonify
@@ -27,6 +28,8 @@ def create_app(test_config=None):
     app.config.from_object("config.Config")
     if test_config:
         app.config.update(test_config)
+    if not app.config.get("ACADEMY_UPLOAD_FOLDER"):
+        app.config["ACADEMY_UPLOAD_FOLDER"] = os.path.join(app.static_folder, "uploads")
     if app.config.get("ACADEMY_LAN_SUBNET"):
         import ipaddress
         ipaddress.ip_network(app.config["ACADEMY_LAN_SUBNET"], strict=False)
@@ -68,6 +71,21 @@ def create_app(test_config=None):
     @app.template_filter("localtime")
     def localtime(value, fmt="%Y-%m-%d %H:%M"):
         return value.strftime(fmt) if value else "—"
+
+    @app.context_processor
+    def inject_academy_branding():
+        from app.models import Setting
+
+        settings = {
+            setting.key: setting.value
+            for setting in Setting.query.filter(
+                Setting.key.in_(("academy_name", "academy_logo"))
+            ).all()
+        }
+        return {
+            "academy_name": settings.get("academy_name") or app.config["ACADEMY_NAME"],
+            "academy_logo": settings.get("academy_logo", ""),
+        }
 
     @app.errorhandler(403)
     def forbidden(_error):

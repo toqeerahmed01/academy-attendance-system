@@ -1,7 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Admin dashboard{% endblock %}
 {% block content %}
-<h1 class="h3 mb-4">{{ config.ACADEMY_NAME }} · Overview</h1>
+<div class="dashboard-heading">
+  <div><p class="eyebrow mb-1">Academy overview</p><h1 class="h2 mb-0">{{ academy_name }}</h1></div>
+  {% if current_user.role == 'admin' %}
+  <a class="btn btn-outline-primary" href="{{ url_for('admin.branding_settings') }}">Edit academy branding</a>
+  {% endif %}
+</div>
 <div class="row g-3">
   {% for title, value in [('Students', students), ('Teachers', teachers), ('Classes', classes), ("Today's attendance", percentage|string + '%')] %}
   <div class="col-6 col-xl-3"><div class="card metric-card h-100"><div class="card-body">
@@ -17,7 +22,7 @@
   {% endfor %}
 </div>
 <div class="card mt-4"><div class="card-body">
-  <h2 class="h5">Quick actions</h2>
+  <h2 class="h5 mb-3">Quick actions</h2>
   <div class="d-flex flex-wrap gap-2">
     <a class="btn btn-primary" href="{{ url_for('admin.manage', entity='students') }}">Manage students</a>
     <a class="btn btn-outline-primary" href="{{ url_for('admin.manage', entity='teachers') }}">Manage teachers</a>

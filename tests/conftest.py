@@ -4,12 +4,13 @@ from app import create_app, db
 
 
 @pytest.fixture
-def app():
+def app(tmp_path):
     application = create_app({
         "TESTING": True,
         "WTF_CSRF_ENABLED": False,
         "SECRET_KEY": "test-key",
         "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        "ACADEMY_UPLOAD_FOLDER": str(tmp_path / "uploads"),
         "ATTENDANCE_CODE_MINUTES": 10,
         "LATE_AFTER_MINUTES": 5,
     })

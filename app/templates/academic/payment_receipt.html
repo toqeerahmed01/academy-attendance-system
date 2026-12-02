@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payment receipt · {{ academy_name }}</title>
+  <style>
+    :root { color-scheme: light; font-family: Arial, sans-serif; color: #1f2f43; }
+    body { margin: 0; padding: 2rem; background: #f3f6fa; }
+    .receipt { max-width: 760px; margin: 0 auto; padding: 2.5rem; border: 1px solid #e2e8f0; border-radius: 1rem; background: #fff; box-shadow: 0 8px 28px rgba(27,45,70,.08); }
+    .receipt-header { display: flex; align-items: center; gap: 1rem; padding-bottom: 1.5rem; border-bottom: 2px solid #e2e8f0; }
+    .logo { width: 4rem; height: 4rem; object-fit: contain; border-radius: .6rem; }
+    .academy-name { margin: 0 0 .25rem; color: #173a63; font-size: 1.1rem; font-weight: 700; }
+    h1 { margin: 0; font-size: 1.7rem; }
+    .status { margin-left: auto; padding: .45rem .8rem; border-radius: 999px; background: #e8f7f1; color: #17684f; font-size: .85rem; font-weight: 700; }
+    .amount { margin: 1.8rem 0; padding: 1.25rem; border-radius: .75rem; background: #f4f8fc; text-align: center; }
+    .amount-label { color: #69798d; font-size: .9rem; }
+    .amount-value { margin-top: .2rem; color: #173a63; font-size: 2rem; font-weight: 800; }
+    .details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 2rem; }
+    .detail-label { display: block; margin-bottom: .25rem; color: #69798d; font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+    .detail-value { overflow-wrap: anywhere; font-weight: 600; }
+    .receipt-footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; color: #69798d; font-size: .85rem; }
+    .actions { max-width: 760px; margin: 0 auto 1rem; display: flex; justify-content: space-between; gap: .75rem; }
+    .actions a, .actions button { padding: .65rem 1rem; border: 1px solid #173a63; border-radius: .5rem; background: #173a63; color: #fff; font: inherit; text-decoration: none; cursor: pointer; }
+    .actions a { background: #fff; color: #173a63; }
+    @media (max-width: 600px) {
+      body { padding: 1rem; }
+      .receipt { padding: 1.25rem; }
+      .details { grid-template-columns: 1fr; gap: 1rem; }
+      .status { align-self: flex-start; }
+    }
+    @media print {
+      body { padding: 0; background: #fff; }
+      .receipt { max-width: none; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+      .actions { display: none; }
+      .amount, .status { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="actions">
+    <a href="{{ url_for('academic.fees') }}">Back to fees</a>
+    <button type="button" onclick="window.print()">Print receipt</button>
+  </div>
+  <main class="receipt">
+    <header class="receipt-header">
+      {% if academy_logo %}
+      <img class="logo" src="{{ url_for('admin.academy_logo', filename=academy_logo) }}" alt="">
+      {% endif %}
+      <div>
+        <p class="academy-name">{{ academy_name }}</p>
+        <h1>Payment receipt</h1>
+      </div>
+      <span class="status">Paid · Verified</span>
+    </header>
+    <section class="amount">
+      <div class="amount-label">Payment received</div>
+      <div class="amount-value">{{ payment.amount }} {{ payment.invoice.currency }}</div>
+    </section>
+    <section class="details" aria-label="Payment details">
+      <div><span class="detail-label">Receipt number</span><span class="detail-value">RCPT-{{ "%08d"|format(payment.id) }}</span></div>
+      <div><span class="detail-label">Verified on</span><span class="detail-value">{{ payment.reviewed_at|localtime }}</span></div>
+      <div><span class="detail-label">Student</span><span class="detail-value">{{ payment.invoice.student.user.name }}</span></div>
+      <div><span class="detail-label">Roll number</span><span class="detail-value">{{ payment.invoice.student.roll_no }}</span></div>
+      <div><span class="detail-label">Invoice</span><span class="detail-value">{{ payment.invoice.invoice_number }}</span></div>
+      <div><span class="detail-label">Fee description</span><span class="detail-value">{{ payment.invoice.title }}</span></div>
+      <div><span class="detail-label">Payment channel</span><span class="detail-value">{{ payment.channel.name }}</span></div>
+      <div><span class="detail-label">Transaction reference</span><span class="detail-value">{{ payment.reference }}</span></div>
+      <div><span class="detail-label">Verified by</span><span class="detail-value">{{ payment.reviewed_by.name if payment.reviewed_by else academy_name }}</span></div>
+    </section>
+    <footer class="receipt-footer">
+      This receipt confirms a payment verified by {{ academy_name }}. Keep it with your records.
+    </footer>
+  </main>
+</body>
+</html>

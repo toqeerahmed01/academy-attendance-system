@@ -8,8 +8,8 @@
   <label class="form-check mb-3">
     <input class="form-check-input" type="checkbox" name="permissions" value="{{ permission.name }}"
       {% if user.has_permission(permission.name) %}checked{% endif %}>
-    <span class="form-check-label fw-semibold">{{ permission.name }}</span>
-    <span class="form-text d-block">{{ permission.description }}</span>
+    <span class="form-check-label fw-semibold">{{ permission.description }}</span>
+    <span class="form-text d-block">{{ permission.name }}</span>
   </label>
   {% endfor %}
   <button class="btn btn-primary align-self-start">Save permissions</button>
