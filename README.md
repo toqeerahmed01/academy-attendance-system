@@ -1,4 +1,5 @@
 # School Management System
+![CI Tests](https://github.com) ![Python 3.11+](https://shields.io) ![Flask](https://shields.io) ![License: MIT](https://shields.io)
 
 **Created by Toqeer Ahmed**
 
