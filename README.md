@@ -1,8 +1,10 @@
-# Academy Management System
+# School Management System
 
 **Created by Toqeer Ahmed**
 
-A Flask academic management portal with attendance, fee tracking, examinations, timetables, parent access, and announcements. It can run on a local academy network or be deployed manually to a container-capable hosting provider.
+A complete school management system built with Flask and MySQL/MariaDB. It includes student and staff attendance, fee and payment tracking, examinations, timetables, parent access, assignments, announcements, and reporting. It can run on a local school network or be deployed to a container-capable hosting provider.
+
+**Keywords:** school management system, school ERP, student attendance system, teacher attendance, fee management system, school fee tracking, exam results, parent portal, timetable management, Flask school software
 
 ## Features
 
