@@ -10,8 +10,8 @@ from app import db, utcnow
 from app.attendance import close_expired_sessions, close_session, generate_unique_code
 from app.models import (
     AttendanceRecord, AttendanceSession, Enrollment, Exam, HomeworkAssignment,
-    ManualAttendanceSheet, Student, Subject, Teacher, TimetableEntry, User,
-    log_action,
+    ManualAttendanceSheet, StaffAttendance, Student, Subject, Teacher,
+    TimetableEntry, User, log_action,
 )
 from app.security import teacher_required
 from app.teacher import bp
@@ -43,6 +43,9 @@ def dashboard():
         teacher_id=teacher.id, status="open"
     ).all() if teacher else []
     today = utcnow().date()
+    attendance = StaffAttendance.query.filter_by(
+        user_id=current_user.id, attendance_date=today,
+    ).first()
     timetable_entries = TimetableEntry.query.filter_by(
         teacher_id=teacher.id, weekday=today.weekday(),
     ).order_by(TimetableEntry.start_time).all() if teacher else []
@@ -59,10 +62,53 @@ def dashboard():
     ).order_by(HomeworkAssignment.due_date, HomeworkAssignment.created_at.desc()).limit(5).all() if class_subject_pairs else []
     return render_template(
         "teacher/dashboard.html", classes=classes, sessions=active_sessions,
-        manual_options=manual_options, today=today, timetable_entries=timetable_entries,
+        manual_options=manual_options, today=today, attendance=attendance,
+        timetable_entries=timetable_entries,
         upcoming_exams=upcoming_exams, assignments=assignments,
         assigned_student_count=len({item.student_id for item in enrollments}),
     )
+
+
+@bp.post("/attendance/check-in")
+@teacher_required
+def check_in():
+    today = utcnow().date()
+    attendance = StaffAttendance.query.filter_by(
+        user_id=current_user.id, attendance_date=today,
+    ).first()
+    if attendance:
+        flash("Your attendance is already checked in for today.", "info")
+        return redirect(url_for("teacher.dashboard"))
+    db.session.add(StaffAttendance(
+        user_id=current_user.id, attendance_date=today, check_in=utcnow(),
+    ))
+    log_action(current_user, "teacher checked in", today.isoformat())
+    try:
+        db.session.commit()
+        flash("Your check-in has been recorded.", "success")
+    except IntegrityError:
+        db.session.rollback()
+        flash("Your attendance was already recorded for today.", "info")
+    return redirect(url_for("teacher.dashboard"))
+
+
+@bp.post("/attendance/check-out")
+@teacher_required
+def check_out():
+    today = utcnow().date()
+    attendance = StaffAttendance.query.filter_by(
+        user_id=current_user.id, attendance_date=today,
+    ).first()
+    if not attendance:
+        flash("Check in before checking out.", "warning")
+    elif attendance.check_out:
+        flash("Your attendance is already checked out for today.", "info")
+    else:
+        attendance.check_out = utcnow()
+        log_action(current_user, "teacher checked out", today.isoformat())
+        db.session.commit()
+        flash("Your check-out has been recorded.", "success")
+    return redirect(url_for("teacher.dashboard"))
 
 
 def _manual_roster(teacher, class_id, subject_id):

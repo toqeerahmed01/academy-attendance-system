@@ -29,7 +29,7 @@ services:
       SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-false}
     ports:
-      - "${HOST_PORT:-8080}:8000"
+      - "${HOST_BIND_ADDRESS:-0.0.0.0}:${HOST_PORT:-8080}:8000"
     volumes:
       - academy_uploads:/app/app/static/uploads
       - academy_profiles:/app/instance/profile_uploads

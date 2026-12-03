@@ -39,7 +39,8 @@ SCHEMAS = {
     "students": ("Students", [("name", "Name"), ("username", "Username"), ("password", "Temporary password"),
         ("email", "Email"), ("roll_no", "Roll number"), ("batch_id", "Batch ID"), ("phone", "Phone"), ("guardian", "Guardian")]),
     "teachers": ("Teachers", [("name", "Name"), ("username", "Username"), ("password", "Temporary password"),
-        ("email", "Email"), ("phone", "Phone"), ("class_ids", "Assigned classes")]),
+        ("email", "Email"), ("phone", "Phone"), ("designation", "Designation"),
+        ("role", "Account access role"), ("class_ids", "Assigned classes")]),
     "staff": ("Staff", [("name", "Name"), ("username", "Username"), ("password", "Temporary password"),
         ("email", "Email"), ("title", "Job title")]),
     "classes": ("Classes", [("name", "Name"), ("code", "Code")]),
@@ -659,6 +660,8 @@ def manage(entity):
 
     if request.method == "POST":
         creating = item is None
+        role_change = None
+        designation_change = None
         try:
             if entity in ("students", "teachers", "staff"):
                 has_profile_image = bool(profile_image_upload and profile_image_upload.filename)
@@ -703,6 +706,38 @@ def manage(entity):
                 elif entity == "teachers":
                     profile = item or Teacher(user_id=user.id)
                     profile.phone = request.form.get("phone", "").strip()
+                    old_designation = profile.title
+                    profile.title = request.form.get("designation", "").strip() or None
+                    if old_designation != profile.title:
+                        designation_change = (old_designation, profile.title)
+                    if profile.title and len(profile.title) > 80:
+                        raise ValueError("Teacher designation must be 80 characters or fewer.")
+                    if "role" in request.form:
+                        if current_user.role != "admin":
+                            abort(403)
+                        new_role = request.form.get("role", "")
+                        if new_role not in ("teacher", "staff", "admin"):
+                            raise ValueError("Choose a valid teacher account role.")
+                        old_role = user.role
+                        if (
+                            user.is_active and user.role == "admin"
+                            and new_role != "admin"
+                            and User.query.filter_by(role="admin", is_active=True).count() <= 1
+                        ):
+                            raise ValueError("The last active administrator cannot be changed to another role.")
+                        if user.role == "staff" and new_role != "staff":
+                            user.permissions.clear()
+                        user.role = new_role
+                        staff_profile = Staff.query.filter_by(user_id=user.id).first()
+                        if new_role == "staff":
+                            if staff_profile is None:
+                                staff_profile = Staff(user_id=user.id)
+                                db.session.add(staff_profile)
+                            staff_profile.title = profile.title
+                        elif staff_profile is not None:
+                            db.session.delete(staff_profile)
+                        if old_role != new_role:
+                            role_change = (old_role, new_role)
                     class_tokens = request.form.getlist("class_ids")
                     if len(class_tokens) == 1 and "," in class_tokens[0]:
                         class_tokens = class_tokens[0].split(",")
@@ -761,6 +796,17 @@ def manage(entity):
                 db.session.add(item)
             description = username if entity in ("students", "teachers", "staff") else str(item_id or item.id)
             log_action(current_user, f"{'created' if creating else 'updated'} {entity}", description)
+            if role_change:
+                log_action(
+                    current_user, "changed teacher account role",
+                    f"user={username}; from={role_change[0]}; to={role_change[1]}",
+                )
+            if designation_change:
+                log_action(
+                    current_user, "changed teacher designation",
+                    f"user={username}; from={designation_change[0] or 'unset'}; "
+                    f"to={designation_change[1] or 'unset'}",
+                )
             db.session.commit()
             if old_profile_image and old_profile_image != saved_profile_image:
                 remove_image(

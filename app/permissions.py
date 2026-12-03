@@ -5,6 +5,7 @@ PERMISSIONS = {
     "manage_admissions": "Admit students and assign their initial class enrollments",
     "manage_teachers": "Create and maintain teacher accounts and assignments",
     "manage_staff": "Manage staff accounts and their permissions",
+    "manage_teacher_attendance": "Record and correct teacher attendance",
     "manage_classes": "Manage classes, subjects, batches, and enrollments",
     "manage_finance": "Manage fee plans, invoices, and payment channels; record cash, verify payments, and print receipts",
     "manage_exams": "Schedule examinations and manage student results",

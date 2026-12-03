@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python build_vercel_assets.py",
+  "functions": {
+    "index.py": {
+      "maxDuration": 60
+    }
+  }
+}

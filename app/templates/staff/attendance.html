@@ -12,10 +12,10 @@
 </form>
 <div class="table-responsive card">
   <table class="table table-hover mb-0 mobile-stack-table">
-    <thead><tr><th>Staff member</th><th>Date</th><th>Check in</th><th>Check out</th></tr></thead>
+    <thead><tr><th>Staff member / teacher</th><th>Date</th><th>Check in</th><th>Check out</th></tr></thead>
     <tbody>{% for record in records %}
       <tr>
-        <td data-label="Staff member">{{ record.user.name }}</td>
+        <td data-label="Staff member / teacher">{{ record.user.name }}</td>
         <td data-label="Date">{{ record.attendance_date }}</td>
         <td data-label="Check in">{{ record.check_in|localtime('%I:%M %p') }}</td>
         <td data-label="Check out">{{ record.check_out|localtime('%I:%M %p') if record.check_out else 'Not checked out' }}</td>

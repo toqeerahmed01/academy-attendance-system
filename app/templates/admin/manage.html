@@ -25,12 +25,29 @@
             {% for academy_class in classes %}<option value="{{ academy_class.id }}" {% if academy_class.id in selected_class_ids %}selected{% endif %}>{{ academy_class.name }}</option>{% endfor %}
           </select>
           <div class="form-text" id="class-assignment-help">Select every class this teacher manages. Hold Ctrl (Windows) or Command (Mac) to select multiple classes.</div>
+        {% elif field == 'role' and entity == 'teachers' %}
+          {% if current_user.role == 'admin' and item %}
+          <select class="form-select" name="role" id="role" required>
+            {% for role in ('teacher', 'staff', 'admin') %}
+            <option value="{{ role }}" {% if item.user.role == role %}selected{% endif %}>{{ role|title }}</option>
+            {% endfor %}
+          </select>
+          <div class="form-text">Changing this updates sign-in access. Only administrators can change account roles.</div>
+          {% else %}
+          <input class="form-control" value="{{ item.user.role|title if item else 'Teacher' }}" disabled>
+          {% endif %}
         {% elif field == 'password' %}
           <input class="form-control" type="password" name="{{ field }}" id="{{ field }}" minlength="10" {% if not item %}required{% endif %} autocomplete="new-password">
           {% if item %}<div class="form-text">Leave blank to keep the current password.</div>{% endif %}
         {% else %}
-          {% set value = (item.user|attr(field) if item and entity in ('students','teachers','staff') and field in ('name','username','email') else (item|attr(field) if item else '')) %}
-          <input class="form-control" name="{{ field }}" id="{{ field }}" value="{{ value if value is not none else '' }}" {% if field in ('name','username','roll_no') %}required{% endif %}>
+          {% if field == 'designation' and entity == 'teachers' %}
+            {% set value = item.title if item else '' %}
+          {% else %}
+            {% set value = (item.user|attr(field) if item and entity in ('students','teachers','staff') and field in ('name','username','email') else (item|attr(field) if item else '')) %}
+          {% endif %}
+          {% if field not in ('role',) %}
+          <input class="form-control" name="{{ field }}" id="{{ field }}" value="{{ value if value is not none else '' }}" {% if field in ('name','username','roll_no') %}required{% endif %} {% if field == 'designation' %}maxlength="80"{% endif %}>
+          {% endif %}
         {% endif %}
       </div>
       {% endfor %}

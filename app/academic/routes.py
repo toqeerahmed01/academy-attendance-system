@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from flask import abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 
 from app import db, utcnow
@@ -17,8 +17,8 @@ from app.image_uploads import remove_image
 from app.models import (
     AcademyClass, Announcement, AttendanceRecord, AuditLog, Enrollment, Exam, ExamResult,
     FeeCashReceiptRequest, FeeInvoice, FeePayment, FeePlan, HomeworkAssignment,
-    LearningMaterial, PaymentChannel, Student, Subject, Teacher, TimetableEntry,
-    User, log_action,
+    LearningMaterial, PaymentChannel, ReceiptSequence, Student, Subject, Teacher,
+    TimetableEntry, User, log_action,
 )
 from app.notifications import (
     notify_users, student_and_parent_user_ids, user_ids_with_permission,
@@ -84,6 +84,7 @@ def _cash_channel():
     channel = PaymentChannel.query.filter_by(name=CASH_CHANNEL_NAME).first()
     if channel:
         return channel
+
     channel = PaymentChannel(
         name=CASH_CHANNEL_NAME,
         instructions="Recorded by academy finance staff when cash is received in person.",
@@ -97,6 +98,19 @@ def _cash_channel():
         if channel is None:
             raise
     return channel
+
+
+def _assign_receipt_number(payment):
+    sequence = ReceiptSequence.query.filter_by(id=1).with_for_update().first()
+    if sequence is None:
+        largest_receipt = db.session.query(
+            func.max(FeePayment.receipt_number)
+        ).scalar() or 0
+        sequence = ReceiptSequence(id=1, next_number=largest_receipt + 1)
+        db.session.add(sequence)
+        db.session.flush()
+    payment.receipt_number = sequence.next_number
+    sequence.next_number += 1
 
 
 def _fee_plan_values(form):
@@ -193,12 +207,16 @@ def fees():
     invoices = FeeInvoice.query.order_by(FeeInvoice.created_at.desc()).limit(200).all()
     students = Student.query.join(User).order_by(User.name).all()
     payments = FeePayment.query.filter_by(status="pending").order_by(FeePayment.created_at).all()
-    confirmed_payments = FeePayment.query.filter_by(status="paid").order_by(
-        FeePayment.reviewed_at.desc()
-    ).limit(100).all()
+    receipt_pagination = FeePayment.query.filter(
+        FeePayment.status.in_(("paid", "voided")),
+    ).order_by(FeePayment.receipt_number.asc()).paginate(
+        page=request.args.get("receipts_page", 1, type=int),
+        per_page=50,
+        error_out=False,
+    )
     return render_template(
         "academic/fees.html", invoices=invoices, students=students, payments=payments,
-        confirmed_payments=confirmed_payments,
+        receipt_pagination=receipt_pagination,
         invoice_status=_invoice_status, invoice_totals=_invoice_totals,
         cash_tokens={invoice.id: uuid4().hex for invoice in invoices},
     )
@@ -532,6 +550,7 @@ def record_cash_payment(invoice_id):
             reviewed_at=utcnow(),
         )
         db.session.add(payment)
+        _assign_receipt_number(payment)
         db.session.flush()
         db.session.add(FeeCashReceiptRequest(
             token=token,
@@ -566,9 +585,7 @@ def record_cash_payment(invoice_id):
 @bp.post("/payments/<int:payment_id>/review")
 @permission_required("manage_finance")
 def review_payment(payment_id):
-    payment = db.session.get(FeePayment, payment_id)
-    if payment is None:
-        abort(404)
+    payment = FeePayment.query.filter_by(id=payment_id).with_for_update().first_or_404()
     action = request.form.get("action")
     if payment.status != "pending" or action not in ("approve", "reject"):
         abort(400)
@@ -582,6 +599,7 @@ def review_payment(payment_id):
             flash("This payment would overpay the invoice; reject it and contact the student.", "danger")
             return redirect(url_for("academic.fees"))
         payment.status = "paid"
+        _assign_receipt_number(payment)
     else:
         payment.status = "rejected"
     payment.reviewed_by = current_user
@@ -602,9 +620,76 @@ def review_payment(payment_id):
 @permission_required("manage_finance")
 def payment_receipt(payment_id):
     payment = db.session.get(FeePayment, payment_id)
-    if payment is None or payment.status != "paid":
+    if payment is None or payment.status not in ("paid", "voided"):
         abort(404)
     return render_template("academic/payment_receipt.html", payment=payment)
+
+
+@bp.route("/payments/<int:payment_id>/edit", methods=["GET", "POST"])
+@permission_required("manage_finance")
+def edit_payment(payment_id):
+    payment = FeePayment.query.filter_by(id=payment_id).with_for_update().first_or_404()
+    if payment.status != "paid":
+        abort(404)
+    channels = PaymentChannel.query.order_by(PaymentChannel.name).all()
+    if request.method == "POST":
+        try:
+            amount = _amount(request.form.get("amount", ""), "payment amount")
+            reference = request.form.get("reference", "").strip()
+            channel = db.session.get(PaymentChannel, request.form.get("channel_id", type=int))
+            if not channel or (not channel.is_active and channel.id != payment.channel_id):
+                raise ValueError("Choose an active payment channel.")
+            if not reference or len(reference) > 120:
+                raise ValueError("Enter a payment reference of at most 120 characters.")
+            other_paid = sum(
+                (entry.amount for entry in payment.invoice.payments
+                 if entry.status == "paid" and entry.id != payment.id),
+                Decimal("0.00"),
+            )
+            if amount + other_paid > payment.invoice.amount:
+                raise ValueError("The edited payment exceeds the remaining invoice balance.")
+            previous = (
+                f"amount={payment.amount}, channel={payment.channel.name}, "
+                f"reference={payment.reference}"
+            )
+            payment.amount = amount
+            payment.reference = reference
+            payment.channel = channel
+            log_action(
+                current_user, "edited payment receipt",
+                f"payment={payment.id}; receipt={payment.receipt_number}; "
+                f"before=({previous}); after=(amount={amount}, "
+                f"channel={channel.name}, reference={reference})",
+            )
+            db.session.commit()
+            flash("Payment and receipt details updated. The receipt number was preserved.", "success")
+            return redirect(url_for("academic.payment_receipt", payment_id=payment.id))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+    return render_template(
+        "academic/edit_payment.html", payment=payment, channels=channels,
+    )
+
+
+@bp.post("/payments/<int:payment_id>/void")
+@permission_required("manage_finance")
+def void_payment(payment_id):
+    payment = FeePayment.query.filter_by(id=payment_id).with_for_update().first_or_404()
+    reason = request.form.get("reason", "").strip()
+    if payment.status != "paid" or len(reason) < 5 or len(reason) > 300:
+        flash("Only confirmed payments can be voided. Enter a reason of 5 to 300 characters.", "danger")
+        return redirect(url_for("academic.fees"))
+    payment.status = "voided"
+    payment.reviewed_by = current_user
+    payment.reviewed_at = utcnow()
+    log_action(
+        current_user, "voided payment receipt",
+        f"payment={payment.id}; receipt={payment.receipt_number}; reason={reason}",
+    )
+    db.session.commit()
+    flash("Payment voided. Its receipt number and audit history have been preserved.", "success")
+    return redirect(url_for("academic.fees"))
 
 
 @bp.route("/exams", methods=["GET", "POST"])

@@ -1600,3 +1600,217 @@ def test_teacher_cannot_manually_mark_a_student_outside_session_enrollment(clien
     assert AttendanceRecord.query.filter_by(
         session_id=session.id, student_id=outsider.id
     ).count() == 0
+
+
+def test_teacher_self_attendance_and_authorized_staff_entry(client, app):
+    _student_user, _student, _session = create_academy()
+    with app.app_context():
+        teacher = Teacher.query.one()
+        staff_user = User(name="Attendance Staff", username="attendance-staff", role="staff")
+        staff_user.set_password("StaffPassword123!")
+        permission = Permission(
+            name="manage_teacher_attendance",
+            description="Record and correct teacher attendance",
+        )
+        db.session.add_all([staff_user, permission])
+        db.session.flush()
+        db.session.add_all([
+            Staff(user=staff_user, title="Office"),
+            UserPermission(user=staff_user, permission=permission, allowed=True),
+        ])
+        unauthorized = User(name="Other Staff", username="other-staff", role="staff")
+        unauthorized.set_password("StaffPassword123!")
+        db.session.add(unauthorized)
+        db.session.commit()
+        teacher_id = teacher.user_id
+
+    client.post("/login", data={"username": "teacher", "password": "TeacherPassword123!"})
+    assert client.get("/teacher/").status_code == 200
+    assert client.post("/teacher/attendance/check-in").status_code == 302
+    assert client.post("/teacher/attendance/check-in").status_code == 302
+    assert client.post("/teacher/attendance/check-out").status_code == 302
+    with app.app_context():
+        record = StaffAttendance.query.filter_by(user_id=teacher_id).one()
+        assert record.check_out is not None
+    client.post("/logout")
+
+    client.post("/login", data={
+        "username": "attendance-staff", "password": "StaffPassword123!",
+    })
+    today = utcnow().date().isoformat()
+    response = client.get(f"/staff/teachers/attendance?attendance_date={today}")
+    assert response.status_code == 200
+    assert b"Teacher attendance" in response.data
+    response = client.post("/staff/teachers/attendance", data={
+        "attendance_date": today,
+        f"check_in_{teacher_id}": "08:15",
+        f"check_out_{teacher_id}": "15:00",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        record = StaffAttendance.query.filter_by(user_id=teacher_id).one()
+        assert record.check_in.strftime("%H:%M") == "08:15"
+        assert record.check_out.strftime("%H:%M") == "15:00"
+        assert AuditLog.query.filter_by(action="corrected teacher attendance").count() == 1
+    previous_day = (utcnow().date() - timedelta(days=1)).isoformat()
+    response = client.post("/staff/teachers/attendance", data={
+        "attendance_date": previous_day,
+        f"check_in_{teacher_id}": "08:00",
+        f"check_out_{teacher_id}": "14:00",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        record = StaffAttendance.query.filter_by(
+            user_id=teacher_id, attendance_date=utcnow().date() - timedelta(days=1),
+        ).one()
+        assert record.check_in.strftime("%H:%M") == "08:00"
+        assert AuditLog.query.filter_by(action="recorded teacher attendance").count() == 1
+    client.post("/logout")
+
+    client.post("/login", data={"username": "other-staff", "password": "StaffPassword123!"})
+    assert client.get("/staff/teachers/attendance").status_code == 403
+
+
+def test_admin_can_change_teacher_designation_and_access_role(client, app):
+    _student_user, _student, _session = create_academy()
+    with app.app_context():
+        teacher = Teacher.query.one()
+        class_id = teacher.classes[0].id
+        teacher_id = teacher.user_id
+        permission = Permission(
+            name="manage_teacher_attendance",
+            description="Record and correct teacher attendance",
+        )
+        db.session.add(permission)
+        db.session.commit()
+        teacher_profile_id = teacher.id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    response = client.post(f"/admin/manage/teachers?edit={teacher_profile_id}", data={
+        "name": "Teacher",
+        "username": "teacher",
+        "email": "",
+        "phone": "",
+        "designation": "Senior Science Teacher",
+        "role": "staff",
+        "class_ids": str(class_id),
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        teacher = db.session.get(Teacher, teacher_profile_id)
+        user = db.session.get(User, teacher_id)
+        staff_profile = Staff.query.filter_by(user_id=teacher_id).one()
+        assert user.role == "staff"
+        assert teacher.title == "Senior Science Teacher"
+        assert staff_profile.title == teacher.title
+        user.permissions.append(UserPermission(
+            permission=Permission.query.filter_by(name="manage_teacher_attendance").one(),
+            allowed=True,
+        ))
+        db.session.commit()
+
+    response = client.post(f"/admin/manage/teachers?edit={teacher_profile_id}", data={
+        "name": "Teacher",
+        "username": "teacher",
+        "email": "",
+        "phone": "",
+        "designation": "Science Teacher",
+        "role": "teacher",
+        "class_ids": str(class_id),
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        user = db.session.get(User, teacher_id)
+        teacher = db.session.get(Teacher, teacher_profile_id)
+        assert user.role == "teacher"
+        assert teacher.title == "Science Teacher"
+        assert Staff.query.filter_by(user_id=teacher_id).first() is None
+        assert user.permissions == []
+        assert AuditLog.query.filter_by(action="changed teacher account role").count() == 2
+        assert AuditLog.query.filter_by(action="changed teacher designation").count() == 2
+
+
+def test_payment_receipts_keep_a_sequential_number_when_edited_or_voided(client, app):
+    _student_user, student, _session = create_academy()
+    student_id = student.id
+    with app.app_context():
+        student = db.session.get(Student, student_id)
+        admin = User.query.filter_by(role="admin").one()
+        first_invoice = FeeInvoice(
+            invoice_number="INV-SEQUENCE-001", student=student, title="Tuition",
+            amount=100, currency="USD",
+        )
+        second_invoice = FeeInvoice(
+            invoice_number="INV-SEQUENCE-002", student=student, title="Books",
+            amount=75, currency="USD",
+        )
+        db.session.add_all([first_invoice, second_invoice])
+        db.session.commit()
+        first_invoice_id = first_invoice.id
+        second_invoice_id = second_invoice.id
+        admin_id = admin.id
+
+    client.post("/login", data={"username": "admin", "password": "AdminPassword123!"})
+    first_response = client.post(
+        f"/academic/invoices/{first_invoice_id}/cash",
+        data={"idempotency_token": "a" * 32, "amount": "40"},
+    )
+    assert first_response.status_code == 302
+    with app.app_context():
+        first_payment = FeePayment.query.one()
+        first_payment_id = first_payment.id
+        channel_id = first_payment.channel_id
+        assert first_payment.receipt_number == 1
+
+    invalid_edit = client.post(f"/academic/payments/{first_payment_id}/edit", data={
+        "amount": "101",
+        "reference": "OVERPAY",
+        "channel_id": channel_id,
+    })
+    assert invalid_edit.status_code == 200
+    with app.app_context():
+        first_payment = db.session.get(FeePayment, first_payment_id)
+        assert first_payment.amount == 40
+        assert first_payment.receipt_number == 1
+
+    edit_response = client.post(f"/academic/payments/{first_payment_id}/edit", data={
+        "amount": "60",
+        "reference": "UPDATED-REF",
+        "channel_id": channel_id,
+    })
+    assert edit_response.status_code == 302
+    with app.app_context():
+        first_payment = db.session.get(FeePayment, first_payment_id)
+        assert first_payment.amount == 60
+        assert first_payment.reference == "UPDATED-REF"
+        assert first_payment.receipt_number == 1
+        assert AuditLog.query.filter_by(action="edited payment receipt").count() == 1
+
+    void_response = client.post(
+        f"/academic/payments/{first_payment_id}/void",
+        data={"reason": "Duplicate cash entry"},
+    )
+    assert void_response.status_code == 302
+    receipt_response = client.get(f"/academic/payments/{first_payment_id}/receipt")
+    assert receipt_response.status_code == 200
+    assert b"VOIDED" in receipt_response.data
+    assert b"RCPT-00000001" in receipt_response.data
+    with app.app_context():
+        assert db.session.get(FeePayment, first_payment_id).status == "voided"
+        assert AuditLog.query.filter_by(action="voided payment receipt").count() == 1
+
+    second_response = client.post(
+        f"/academic/invoices/{second_invoice_id}/cash",
+        data={"idempotency_token": "b" * 32, "amount": "25"},
+    )
+    assert second_response.status_code == 302
+    with app.app_context():
+        second_payment = FeePayment.query.filter(FeePayment.invoice_id == second_invoice_id).one()
+        assert second_payment.receipt_number == 2
+        assert second_payment.status == "paid"
+        assert db.session.get(User, admin_id).role == "admin"
+    receipts_response = client.get("/academic/fees")
+    assert receipts_response.status_code == 200
+    first_number = receipts_response.data.index(b"RCPT-00000001")
+    second_number = receipts_response.data.index(b"RCPT-00000002")
+    assert first_number < second_number

@@ -68,6 +68,9 @@
         {% if current_user.role == 'admin' or current_user.has_permission('manage_staff') %}
           <a href="{{ url_for('staff.attendance') }}">Staff attendance</a><a href="{{ url_for('staff.tasks') }}">Staff tasks</a>
         {% endif %}
+        {% if current_user.role == 'admin' or current_user.has_permission('manage_teacher_attendance') %}
+          <a href="{{ url_for('staff.teacher_attendance') }}">Teacher attendance</a>
+        {% endif %}
         {% if current_user.role == 'admin' or current_user.has_permission('view_reports') %}
           <a href="{{ url_for('admin.dashboard') }}">Dashboard</a>
           <a href="{{ url_for('admin.reports') }}">Attendance reports</a>

@@ -1,13 +1,15 @@
 """Staff self-service, attendance, and task workflows."""
 
-from datetime import date
+from datetime import date, datetime
 from sqlalchemy.exc import IntegrityError
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app import db, utcnow
-from app.models import Announcement, Staff, StaffAttendance, StaffTask, User, log_action
+from app.models import (
+    Announcement, Staff, StaffAttendance, StaffTask, Teacher, User, log_action,
+)
 from app.notifications import notify_users
 from app.security import permission_required, staff_required
 from app.staff import bp
@@ -110,6 +112,96 @@ def attendance():
     return render_template(
         "staff/attendance.html", records=records,
         start=start_raw, end=end_raw,
+    )
+
+
+@bp.route("/teachers/attendance", methods=["GET", "POST"])
+@permission_required("manage_teacher_attendance")
+def teacher_attendance():
+    date_raw = request.values.get("attendance_date", utcnow().date().isoformat())
+    try:
+        attendance_date = date.fromisoformat(date_raw)
+    except ValueError:
+        flash("Choose a valid attendance date.", "danger")
+        return redirect(url_for("staff.teacher_attendance"))
+    if attendance_date > utcnow().date():
+        flash("Teacher attendance cannot be recorded for a future date.", "danger")
+        return redirect(url_for("staff.teacher_attendance"))
+
+    teachers = Teacher.query.join(User).filter(
+        User.role == "teacher", User.is_active.is_(True),
+    ).order_by(User.name).all()
+    records = {
+        record.user_id: record
+        for record in StaffAttendance.query.filter_by(
+            attendance_date=attendance_date,
+        ).all()
+    }
+
+    if request.method == "POST":
+        try:
+            changed = 0
+            for teacher in teachers:
+                user_id = teacher.user_id
+                check_in_raw = request.form.get(f"check_in_{user_id}", "").strip()
+                check_out_raw = request.form.get(f"check_out_{user_id}", "").strip()
+                if not check_in_raw and not check_out_raw:
+                    continue
+                record = records.get(user_id)
+                if not record and not check_in_raw:
+                    raise ValueError(f"Enter a check-in time for {teacher.user.name}.")
+                check_in_time = (
+                    datetime.strptime(check_in_raw, "%H:%M").time()
+                    if check_in_raw else record.check_in.time()
+                )
+                check_out_time = (
+                    datetime.strptime(check_out_raw, "%H:%M").time()
+                    if check_out_raw else (record.check_out.time() if record and record.check_out else None)
+                )
+                check_in = datetime.combine(attendance_date, check_in_time)
+                check_out = (
+                    datetime.combine(attendance_date, check_out_time)
+                    if check_out_time else None
+                )
+                if check_out and check_out <= check_in:
+                    raise ValueError(f"Check-out must be later than check-in for {teacher.user.name}.")
+                if record is None:
+                    record = StaffAttendance(
+                        user_id=user_id, attendance_date=attendance_date,
+                        check_in=check_in,
+                    )
+                    db.session.add(record)
+                    records[user_id] = record
+                    action = "recorded teacher attendance"
+                else:
+                    action = "corrected teacher attendance"
+                    record.check_in = check_in
+                record.check_out = check_out
+                log_action(
+                    current_user, action,
+                    f"teacher={teacher.user.name}; date={attendance_date.isoformat()}; "
+                    f"check_in={check_in.strftime('%H:%M')}; "
+                    f"check_out={check_out.strftime('%H:%M') if check_out else 'open'}",
+                )
+                changed += 1
+            db.session.commit()
+            flash(
+                f"Attendance saved for {changed} teacher{'s' if changed != 1 else ''}.",
+                "success",
+            )
+            return redirect(url_for(
+                "staff.teacher_attendance", attendance_date=attendance_date.isoformat(),
+            ))
+        except ValueError as error:
+            db.session.rollback()
+            flash(str(error), "danger")
+        except IntegrityError:
+            db.session.rollback()
+            flash("Attendance changed in another request. Reload the date and try again.", "warning")
+
+    return render_template(
+        "staff/teacher_attendance.html", teachers=teachers, records=records,
+        attendance_date=attendance_date, today=utcnow().date(),
     )
 
 

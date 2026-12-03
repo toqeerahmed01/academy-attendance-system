@@ -90,6 +90,7 @@ class Teacher(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), unique=True, nullable=False)
     phone = db.Column(db.String(30))
+    title = db.Column(db.String(80))
     user = db.relationship("User", backref=db.backref("teacher_profile", uselist=False))
     classes = db.relationship("AcademyClass", secondary=teacher_classes, back_populates="teachers")
 
@@ -281,10 +282,16 @@ class FeePayment(db.Model):
     reviewed_by_id = db.Column(db.Integer, db.ForeignKey("user.id"))
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     reviewed_at = db.Column(db.DateTime)
+    receipt_number = db.Column(db.Integer, unique=True)
     invoice = db.relationship("FeeInvoice", back_populates="payments")
     channel = db.relationship("PaymentChannel")
     submitted_by = db.relationship("User", foreign_keys=[submitted_by_id])
     reviewed_by = db.relationship("User", foreign_keys=[reviewed_by_id])
+
+
+class ReceiptSequence(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    next_number = db.Column(db.Integer, nullable=False, default=1)
 
 
 class FeeCashReceiptRequest(db.Model):

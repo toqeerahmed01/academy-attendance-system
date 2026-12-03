@@ -16,6 +16,30 @@
   <div class="col-sm-6 col-xl-3"><article class="card metric-card metric-tone-amber h-100"><div class="card-body"><div class="metric-title">Today's classes</div><div class="metric-value">{{ timetable_entries|length }}</div><div class="metric-note">From your teaching timetable</div></div></article></div>
 </div>
 <div class="row g-3">
+  <div class="col-12">
+    <section class="card"><div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+      <div>
+        <p class="eyebrow mb-1">Time and attendance</p>
+        <h2 class="h5 mb-1">Your attendance today</h2>
+        {% if attendance %}
+        <span class="text-muted">Checked in {{ attendance.check_in|localtime('%I:%M %p') }}
+          {% if attendance.check_out %}· Checked out {{ attendance.check_out|localtime('%I:%M %p') }}{% endif %}
+        </span>
+        {% else %}<span class="text-muted">You have not checked in today.</span>{% endif %}
+      </div>
+      {% if attendance and not attendance.check_out %}
+      <form method="post" action="{{ url_for('teacher.check_out') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-outline-primary">Check out</button>
+      </form>
+      {% elif not attendance %}
+      <form method="post" action="{{ url_for('teacher.check_in') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary">Check in</button>
+      </form>
+      {% else %}<span class="badge text-bg-success">Day complete</span>{% endif %}
+    </div></section>
+  </div>
   <div class="col-xl-5">
     <div class="card"><div class="card-body">
       <h2 class="h5">Start attendance</h2>

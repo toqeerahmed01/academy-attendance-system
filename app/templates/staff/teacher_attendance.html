@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Teacher attendance · {{ academy_name }}{% endblock %}
+{% block content %}
+<div class="dashboard-section-heading mb-3">
+  <div><p class="eyebrow mb-1">Staff management</p><h1 class="h3 mb-0">Teacher attendance</h1></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('staff.attendance') }}">Team records</a>
+</div>
+<form method="get" class="card card-body row g-3 mb-3">
+  <div class="col-sm-8"><label class="form-label" for="attendance_date">Attendance date</label>
+    <input class="form-control" type="date" id="attendance_date" name="attendance_date"
+           value="{{ attendance_date.isoformat() }}" max="{{ today.isoformat() if today is defined else attendance_date.isoformat() }}">
+  </div>
+  <div class="col-sm-4 align-self-end"><button class="btn btn-outline-primary w-100">Load date</button></div>
+</form>
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="attendance_date" value="{{ attendance_date.isoformat() }}">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 mobile-stack-table">
+      <thead><tr><th>Teacher</th><th>Designation</th><th>Check in</th><th>Check out</th></tr></thead>
+      <tbody>
+      {% for teacher in teachers %}
+        {% set record = records.get(teacher.user_id) %}
+        <tr>
+          <td data-label="Teacher">{{ teacher.user.name }}</td>
+          <td data-label="Designation">{{ teacher.title or 'Teacher' }}</td>
+          <td data-label="Check in"><input class="form-control" type="time" name="check_in_{{ teacher.user_id }}"
+            value="{{ record.check_in.strftime('%H:%M') if record else '' }}" aria-label="Check-in time for {{ teacher.user.name }}"></td>
+          <td data-label="Check out"><input class="form-control" type="time" name="check_out_{{ teacher.user_id }}"
+            value="{{ record.check_out.strftime('%H:%M') if record and record.check_out else '' }}" aria-label="Check-out time for {{ teacher.user.name }}"></td>
+        </tr>
+      {% else %}
+        <tr><td colspan="4" class="text-center text-muted py-4">No active teacher accounts were found.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if teachers %}<div class="card-body border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <span class="small text-muted">Leave both times blank to make no change. Saving an existing row records a correction in the audit log.</span>
+    <button class="btn btn-primary">Save teacher attendance</button>
+  </div>{% endif %}
+</form>
+{% endblock %}

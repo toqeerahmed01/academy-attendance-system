@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Edit receipt · {{ academy_name }}{% endblock %}
+{% block content %}
+<div class="dashboard-section-heading mb-3">
+  <div><p class="eyebrow mb-1">Finance</p><h1 class="h3 mb-0">Edit payment receipt</h1></div>
+  <a class="btn btn-outline-secondary" href="{{ url_for('academic.fees') }}">Back to fees</a>
+</div>
+<div class="card"><div class="card-body">
+  <p class="text-muted">Receipt <strong>RCPT-{{ "%08d"|format(payment.receipt_number or payment.id) }}</strong>
+    · {{ payment.invoice.student.user.name }} · {{ payment.invoice.invoice_number }}</p>
+  <form method="post" class="row g-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="col-md-4">
+      <label class="form-label" for="amount">Amount ({{ payment.invoice.currency }})</label>
+      <input class="form-control" id="amount" name="amount" type="number" min="0.01"
+             max="{{ payment.invoice.amount }}" step="0.01" value="{{ payment.amount }}" required>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label" for="channel_id">Payment channel</label>
+      <select class="form-select" id="channel_id" name="channel_id" required>
+        {% for channel in channels %}
+        <option value="{{ channel.id }}" {% if channel.id == payment.channel_id %}selected{% endif %}
+          {% if not channel.is_active and channel.id != payment.channel_id %}disabled{% endif %}>
+          {{ channel.name }}{{ ' (inactive)' if not channel.is_active else '' }}
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
+      <label class="form-label" for="reference">Transaction reference</label>
+      <input class="form-control" id="reference" name="reference" maxlength="120"
+             value="{{ payment.reference }}" required>
+    </div>
+    <div class="col-12">
+      <button class="btn btn-primary">Save payment</button>
+      <a class="btn btn-outline-secondary" href="{{ url_for('academic.payment_receipt', payment_id=payment.id) }}">Cancel</a>
+    </div>
+  </form>
+</div></div>
+{% endblock %}
