@@ -4,6 +4,20 @@
 
 A complete school management system built with Flask and MySQL/MariaDB. It includes student and staff attendance, fee and payment tracking, examinations, timetables, parent access, assignments, announcements, and reporting. It can run on a local school network or be deployed to a container-capable hosting provider.
 
+## Screenshots
+
+| Public academy home | Admin dashboard |
+| --- | --- |
+| ![Public academy home and portal access options](docs/screenshots/01-landing-login.png) | ![Administrator dashboard with school overview](docs/screenshots/02-admin-dashboard.png) |
+
+| Fees and payments | Teacher dashboard |
+| --- | --- |
+| ![Administrator fees and payments management](docs/screenshots/03-attendance-fees.png) | ![Teacher dashboard with classes and attendance tools](docs/screenshots/04-teacher-dashboard.png) |
+
+| Student portal |
+| --- |
+| ![Student portal with attendance and academic information](docs/screenshots/05-student-portal.png) |
+
 **Keywords:** school management system, school ERP, student attendance system, teacher attendance, fee management system, school fee tracking, exam results, parent portal, timetable management, Flask school software
 
 ## Features
